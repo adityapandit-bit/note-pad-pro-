@@ -37,10 +37,36 @@ jobs:
       # ($ANDROID_HOME) with cmdline-tools; just add API 36 + build-tools.
       - name: Install Android SDK packages (API 36)
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-          ls "${ANDROID_HOME}/platforms" 2>/dev/null || true
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK_ROOT"
+          SDKMANAGER="$(command -v sdkmanager || echo "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager")"
+          echo "SDK_ROOT=$SDK_ROOT SDKMANAGER=$SDKMANAGER"
+          ls "$SDK_ROOT/cmdline-tools" 2>/dev/null || true
+          "$SDKMANAGER" --version
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools" 2>&1 | tee /tmp/sdk-install.log
+
+      - name: Dump diagnostics on failure
+        if: failure()
+        run: |
+          {
+            echo "=== java ==="; java -version 2>&1 || true
+            echo "=== ANDROID_HOME=${ANDROID_HOME:-unset} ==="
+            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+            ls -la "$SDK_ROOT" 2>&1 || true
+            ls "$SDK_ROOT/cmdline-tools" 2>&1 || true
+            ls "$SDK_ROOT/platforms" 2>&1 || true
+            echo "=== sdkmanager on PATH ==="; command -v sdkmanager || echo "not on PATH"
+            SDKMANAGER="$(command -v sdkmanager || echo "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager")"
+            echo "=== sdkmanager version ==="; "$SDKMANAGER" --version 2>&1 || true
+            echo "=== sdkmanager list_installed ==="; "$SDKMANAGER" --list_installed 2>&1 | head -60 || true
+            echo "=== install log tail ==="; tail -100 /tmp/sdk-install.log 2>/dev/null || echo "no install log"
+          } > apk-build-debug.log
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add apk-build-debug.log
+          git commit -m "ci: dump android sdk diagnostics [skip ci]" || true
+          git push origin HEAD:arena/311627cd-note-pad-pro || true
 
       - name: Install JS dependencies
         run: npm ci
