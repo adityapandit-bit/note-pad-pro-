@@ -70,6 +70,42 @@ or a mouse/finger.
 > ink, recordings, PDF page images — is stored locally in the browser
 > (`localStorage`); very large PDFs may hit the browser storage quota.
 
+## Android APK (Capacitor)
+
+The repo includes a ready Capacitor Android project (`android/`, app id
+`com.notepadpro.app`, min Android 7 / API 24). It wraps the same web app —
+the APK is the web build inside a native shell.
+
+**Easiest — Android Studio (recommended):**
+
+```sh
+git clone -b arena/311627cd-note-pad-pro https://github.com/adityapandit-bit/note-pad-pro-.git
+cd note-pad-pro-
+npm install
+npm run cap:sync
+```
+
+Then open the `android/` folder in **Android Studio** (latest version; it
+bundles JDK 21 and will offer to install Android SDK 36), wait for Gradle
+sync, and use **Build → Build APK(s)**. The APK lands at
+`android/app/build/outputs/apk/debug/app-debug.apk` — copy it to your phone
+and tap to install (allow “install from unknown apps” for your file manager).
+
+**Command line (needs JDK 21 + Android SDK):**
+
+```sh
+npm install
+npm run apk:debug   # builds www, syncs, then ./gradlew assembleDebug
+```
+
+The debug APK is signed with the debug key — perfect for personal use.
+For a Play Store release build you’d create a signing keystore and build
+a release AAB (`bundleRelease`) instead.
+
+> No Android Studio handy? The web app is also installable as a PWA:
+> serve it over http(s), open it in Android Chrome, and use
+> **⋮ → Install app** to put NotePad Pro on the home screen.
+
 ## Run it
 
 ```sh

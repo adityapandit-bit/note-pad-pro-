@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NotePad Pro</string>
+    <string name="title_activity_main">NotePad Pro</string>
+    <string name="package_name">com.notepadpro.app</string>
+    <string name="custom_url_scheme">com.notepadpro.app</string>
+</resources>

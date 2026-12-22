@@ -1,0 +1,30 @@
+{
+  "name": "notepad-pro",
+  "version": "2.1.0",
+  "description": "NotePad Pro \u2014 stylus handwriting notes (web + Android via Capacitor)",
+  "main": "app.js",
+  "scripts": {
+    "build": "node scripts/build-www.mjs",
+    "cap:sync": "npm run build && cap sync android",
+    "apk:debug": "npm run cap:sync && cd android && ./gradlew assembleDebug"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adityapandit-bit/note-pad-pro-.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/adityapandit-bit/note-pad-pro-/issues"
+  },
+  "homepage": "https://github.com/adityapandit-bit/note-pad-pro-#readme",
+  "dependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/core": "^8.7.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.7.1"
+  },
+  "private": true
+}
