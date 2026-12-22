@@ -1,0 +1,68 @@
+name: Build Android APK
+
+# Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
+# Java + the Android SDK) and attaches it to the v2.1.0 GitHub Release,
+# so anyone can download and install it directly:
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.0
+
+on:
+  push:
+    branches:
+      - arena/311627cd-note-pad-pro
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages (API 36)
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Build web assets and sync Capacitor
+        run: npm run cap:sync
+
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk NotePad-Pro.apk
+          ls -lh NotePad-Pro.apk
+
+      - name: Attach APK to the v2.1.0 release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.1.0
+          files: NotePad-Pro.apk
+          fail_on_unmatched_files: true
+
+      - name: Upload APK as workflow artifact (backup)
+        uses: actions/upload-artifact@v4
+        with:
+          name: NotePad-Pro-APK
+          path: NotePad-Pro.apk
