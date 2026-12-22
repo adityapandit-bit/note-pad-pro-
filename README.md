@@ -35,7 +35,7 @@ or a mouse/finger.
 
 ## Stylus writing
 
-- Pressure-sensitive line width (press harder → thicker ink) and tilt widening
+- Pressure-sensitive line width (press harder → thicker ink) and tilt widening, with a **Pressure sensitivity** slider (50–200%) in Stylus settings — low keeps the line even and thin, high makes it expressive
 - Every hardware pen sample is used (`getCoalescedEvents`); **Natural ink** draws a live midpoint curve with distance-smoothed pressure width and tapered ends, then replays that same curve when the pen lifts — sharp corners stay sharp, and Stylus settings can turn it off for the exact raw path
 - **Palm rejection** — rest your hand on the screen; only the pen writes
 - Flip the stylus to its **eraser end** to rub out ink
@@ -123,6 +123,15 @@ python3 -m http.server 8000
 
 Or just open `index.html` in a browser. Your previous single-notebook save
 (`notepad-pro-v1`) is migrated automatically into the new library.
+
+## Backup & restore
+
+Notes live in the browser/app storage on your device. To keep a portable copy,
+use **Backup all notes** (Home sidebar) or **Backup this note** (editor `⋯`
+menu) to download a `.json` backup file, and **Import backup** (Home sidebar)
+to restore it — imported notes always come back as fresh copies, never
+overwriting what you already have. **Print / save as PDF** includes every page
+of the notebook.
 
 ## Auto-update
 

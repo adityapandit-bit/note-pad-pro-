@@ -45,6 +45,10 @@
       <span id="appVersionLabel">v2.0.0</span>
       <button id="checkUpdatesBtnHome" class="check-updates-btn">Check for updates</button>
     </div>
+    <div class="side-backup">
+      <button id="exportBackupBtn" class="check-updates-btn">Backup all notes</button>
+      <button id="importBackupBtn" class="check-updates-btn">Import backup</button>
+    </div>
   </aside>
   <div id="sideScrim" hidden></div>
 
@@ -228,6 +232,13 @@
         <span class="switch"></span>
         <span>Natural ink<small>Smooth curve + tapered ends while you write; off = exact raw path</small></span>
       </label>
+      <div class="pressure-setting">
+        <div class="pressure-head">
+          <span>Pressure sensitivity<small>Low = even thin line · High = expressive thick–thin</small></span>
+          <span id="pressureVal">100%</span>
+        </div>
+        <input type="range" id="pressureRange" min="50" max="200" step="5" value="100" aria-label="Pressure sensitivity">
+      </div>
     </div>
 
     <div class="panel-section danger-zone">
@@ -370,7 +381,11 @@
         </button>
         <button id="printBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
-          <span>Print / save as PDF</span>
+          <span>Print / save all pages as PDF</span>
+        </button>
+        <button id="exportNoteBackupBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="m3 8 2.5-4h13L21 8"/><path d="M3 8h18v3H3z"/><path d="M10 12h4"/></svg>
+          <span>Backup this note</span>
         </button>
         <button id="fullscreenBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
@@ -562,13 +577,14 @@
       <li>Zoom in with pinch or <kbd>Ctrl</kbd>+scroll for neat handwriting.</li>
       <li>Circle writing with the <b>Lasso (L)</b> to move/resize it, then tap <b>Handwriting → Text</b> to convert it with OCR.</li>
       <li>Use <b>Ask this note</b> at the bottom of the note panel to search your typed text.</li>
-      <li>Everything saves automatically on this device. Use <b>PNG</b> to download a page image,
-          or <b>PDF</b> to print / save as PDF.</li>
+      <li>Everything saves automatically on this device. Use <b>PNG</b> for one page image,
+          <b>PDF</b> for all pages, and <b>Backup</b> (Home sidebar) to save/restore notes as a file.
+          Tune the pen feel with <b>Pressure sensitivity</b> in Stylus settings.</li>
     </ul>
   </div>
 </div>
 
-<input type="file" id="fileInput" accept="image/*,audio/*,.pdf,.txt,.md" hidden>
+<input type="file" id="fileInput" accept="image/*,audio/*,.pdf,.txt,.md,.json,application/json" hidden>
 <input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
 <input type="file" id="photoInput" accept="image/*" hidden>
 <input type="file" id="pageImageInput" accept="image/*" hidden>

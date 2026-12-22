@@ -26,7 +26,7 @@ function sampleSquiggle(color){
       p: 0.30 + 0.62 * (0.5 + 0.5 * Math.sin(t * Math.PI * 3.4)), tilt: 0
     });
   }
-  return { type:'stroke', id:uid(), tool:'pen', color, size:7, points:pts };
+  return { type:'stroke', id:uid(), tool:'pen', color, size:7, smooth:true, pressureGain:1, points:pts };
 }
 
 function defaultNotebook(){
@@ -34,7 +34,7 @@ function defaultNotebook(){
   return {
     name: 'My Notebook',
     current: 0,
-    settings: { tool:'pen', color:'#232946', size:7, palm:true, stylusOnly:false, smooth:true },
+    settings: { tool:'pen', color:'#232946', size:7, palm:true, stylusOnly:false, smooth:true, pressure:1 },
     pages: [
       { id:uid(), name:'Welcome', paper:'lined', objects:[
         at(118, 168, 'My Notebook', 92, '#232946'),
@@ -54,7 +54,7 @@ function defaultNotebook(){
 }
 
 function defaultSettings(color){
-  return { tool:'pen', color: color || '#f5f5f5', size:7, palm:true, stylusOnly:false, smooth:true };
+  return { tool:'pen', color: color || '#f5f5f5', size:7, palm:true, stylusOnly:false, smooth:true, pressure:1 };
 }
 function autoTitle(){
   const d = new Date();
@@ -221,7 +221,12 @@ function drawPaper(ctx, paper){
 }
 
 function widthAt(stroke, pressure, tilt){
-  const p = (pressure && pressure > 0) ? Math.min(1, pressure) : 0.5;
+  const rawP = (pressure && pressure > 0) ? Math.min(1, pressure) : 0.5;
+  /* Per-stroke pressure curve (Stylus settings slider, captured when the
+     stroke starts): gain > 1 reaches thick widths sooner (expressive),
+     gain < 1 keeps the line even and thin. */
+  const gain = (stroke && stroke.pressureGain > 0) ? Math.min(2.5, Math.max(0.4, stroke.pressureGain)) : 1;
+  const p = Math.pow(rawP, 1 / gain);
   const tiltDeg = Math.hypot(tilt?.x || 0, tilt?.y || 0);
   const tiltF = 1 + (Math.min(tiltDeg, 60) / 60) * 0.18; // tilting a brush widens it a little
   switch(stroke.tool){
@@ -611,6 +616,7 @@ function makeStroke(e, toolOverride){
   const stroke = {
     type:'stroke', id:uid(), tool: toolOverride || s.tool,
     color: s.color, size: s.size, smooth: s.smooth !== false,
+    pressureGain: (s.pressure > 0 ? s.pressure : 1),
     points: [pointFromEvent(e)]
   };
   /* Audio sync: stamp strokes written while a recording is running with
@@ -697,7 +703,7 @@ function moveCursorRing(e){
   if(tool === 'pan' || tool === 'text' || tool === 'lasso' || e.pointerType === 'touch'){ cursorRing.hidden = true; return; }
   const pos = screenToPage(e.clientX, e.clientY);
   if(pos.x < 0 || pos.y < 0 || pos.x > PAGE_W || pos.y > PAGE_H){ cursorRing.hidden = true; return; }
-  const fake = { tool, size: state.settings.size };
+  const fake = { tool, size: state.settings.size, pressureGain: state.settings.pressure || 1 };
   const d = Math.max(3, widthAt(fake, e.pressure || 0.5, { x: e.tiltX || 0, y: e.tiltY || 0 }));
   cursorRing.hidden = false;
   cursorRing.classList.toggle('eraser', tool === 'eraser');
@@ -1147,6 +1153,18 @@ document.querySelectorAll('#paperGrid button').forEach(b =>
 $('#palmToggle').addEventListener('change', e => { state.settings.palm = e.target.checked; scheduleSave(); });
 $('#stylusOnlyToggle').addEventListener('change', e => { state.settings.stylusOnly = e.target.checked; scheduleSave(); toast(e.target.checked ? 'Stylus only: finger drags now pan the page' : 'Finger drawing enabled'); });
 $('#smoothToggle').addEventListener('change', e => { state.settings.smooth = e.target.checked; scheduleSave(); });
+const pressureRange = $('#pressureRange'), pressureVal = $('#pressureVal');
+function syncPressureUI(){
+  const v = Math.round(((state && state.settings.pressure) || 1) * 100);
+  if(pressureRange) pressureRange.value = v;
+  if(pressureVal) pressureVal.textContent = v + '%';
+}
+if(pressureRange) pressureRange.addEventListener('input', e => {
+  if(!state) return;
+  state.settings.pressure = (+e.target.value || 100) / 100;
+  if(pressureVal) pressureVal.textContent = e.target.value + '%';
+  scheduleSave();
+});
 
 /* ---------------- Header actions ---------------- */
 $('#notebookTitle').addEventListener('input', e => {
@@ -1174,10 +1192,92 @@ $('#exportBtn').addEventListener('click', ()=>{
 });
 
 $('#printBtn').addEventListener('click', ()=>{
-  const canvas = renderPageCanvas(curPage(), PAGE_W * 2, PAGE_H * 2);
-  $('#printImg').src = canvas.toDataURL('image/png');
-  toast('Choose “Save as PDF” in the print dialog');
+  const area = $('#printArea');
+  area.innerHTML = '';
+  state.pages.forEach(page => {
+    const canvas = renderPageCanvas(page, PAGE_W * 1.5, PAGE_H * 1.5);
+    const img = document.createElement('img');
+    img.src = canvas.toDataURL('image/jpeg', 0.85);
+    img.alt = page.name || '';
+    area.appendChild(img);
+  });
+  toast('Print dialog me “Save as PDF” choose karo — saare pages PDF me jayenge');
   setTimeout(()=> window.print(), 350);
+});
+
+/* ---------- Backup & restore (note JSON files) ---------- */
+function downloadJsonFile(filename, data){
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){} }, 4000);
+}
+function backupPayload(notes){
+  return {
+    app: 'NotePadPro', kind: 'backup', version: 1,
+    exportedAt: new Date().toISOString(),
+    notes: JSON.parse(JSON.stringify(notes))
+  };
+}
+function exportAllBackup(){
+  if(!library.notes.length){ toast('Backup karne ke liye koi note nahi hai'); return; }
+  const stamp = new Date().toISOString().slice(0, 10);
+  downloadJsonFile(`notepad-pro-backup-${stamp}.json`, backupPayload(library.notes));
+  toast('Backup download ho gaya — file ko safe jagah rakho');
+}
+function exportNoteBackup(){
+  if(!state) return;
+  const safe = (state.name || 'note').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase();
+  downloadJsonFile(`${safe || 'note'}-backup.json`, backupPayload([state]));
+  toast('Is note ka backup download ho gaya');
+}
+async function importBackupFile(file){
+  let data;
+  try{
+    const text = typeof file.text === 'function'
+      ? await file.text()
+      : new TextDecoder().decode(await file.arrayBuffer());
+    data = JSON.parse(text);
+  }
+  catch(e){ toast('Ye backup file sahi nahi hai'); return; }
+  const incoming = Array.isArray(data) ? data
+    : (data && Array.isArray(data.notes) ? data.notes
+    : (data && data.id && Array.isArray(data.pages) ? [data] : null));
+  if(!incoming || !incoming.length){
+    toast('NotePad Pro ki backup (.json) file choose karo');
+    return;
+  }
+  let added = 0;
+  for(const raw of incoming){
+    if(!raw || !Array.isArray(raw.pages) || !raw.pages.length) continue;
+    const note = normalizeNote(JSON.parse(JSON.stringify(raw)));
+    note.id = uid();            // always a fresh copy — never overwrite existing notes
+    note.deleted = false;
+    const seen = new Set();
+    note.pages.forEach(p => {
+      if(!p.id || seen.has(p.id)) p.id = uid();
+      seen.add(p.id);
+      if(!Array.isArray(p.objects)) p.objects = [];
+    });
+    if(!note.current || note.current >= note.pages.length) note.current = 0;
+    library.notes.unshift(note);
+    added++;
+  }
+  if(!added){ toast('Backup file me koi valid note nahi mila'); return; }
+  persistLibrary();
+  renderNotes(); renderFolders();
+  toast(`${added} note${added > 1 ? 's' : ''} backup se restore ho ${added > 1 ? 'gaye' : 'gaya'}`);
+}
+$('#exportBackupBtn').addEventListener('click', exportAllBackup);
+$('#exportNoteBackupBtn').addEventListener('click', exportNoteBackup);
+$('#importBackupBtn').addEventListener('click', ()=>{
+  const i = $('#fileInput');
+  i.dataset.mode = 'import-backup';
+  i.click();
 });
 
 $('#fullscreenBtn').addEventListener('click', ()=>{
@@ -1454,6 +1554,7 @@ function enterEditor(){
   $('#palmToggle').checked = !!s.palm;
   $('#stylusOnlyToggle').checked = !!s.stylusOnly;
   $('#smoothToggle').checked = !!s.smooth;
+  syncPressureUI();
   setTool(s.tool || 'pen');
   setColor(s.color || '#f5f5f5');
   setSize(s.size || 7);
@@ -1681,7 +1782,9 @@ async function onFileChosen(input){
   input.value = '';
   if(!file) return;
   try{
-    if(file.type.startsWith('image/'))
+    if(mode === 'import-backup')
+      await importBackupFile(file);
+    else if(file.type.startsWith('image/'))
       await importImageFile(file, input.id === 'pageImageInput' ? 'attach-page' : mode);
     else if(file.type === 'application/pdf' || /\.pdf$/i.test(file.name))
       await importPdfFile(file, mode === 'attach-file' ? 'attach-page' : mode);
@@ -2233,7 +2336,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.2';
+const APP_VERSION = '2.1.3';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
