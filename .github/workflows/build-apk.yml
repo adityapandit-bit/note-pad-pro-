@@ -24,7 +24,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Set up Java 21
@@ -46,37 +46,21 @@ jobs:
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools" 2>&1 | tee /tmp/sdk-install.log
 
-      - name: Dump diagnostics on failure
-        if: failure()
-        run: |
-          {
-            echo "=== java ==="; java -version 2>&1 || true
-            echo "=== ANDROID_HOME=${ANDROID_HOME:-unset} ==="
-            SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-            ls -la "$SDK_ROOT" 2>&1 || true
-            ls "$SDK_ROOT/cmdline-tools" 2>&1 || true
-            ls "$SDK_ROOT/platforms" 2>&1 || true
-            echo "=== sdkmanager on PATH ==="; command -v sdkmanager || echo "not on PATH"
-            SDKMANAGER="$(command -v sdkmanager || echo "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager")"
-            echo "=== sdkmanager version ==="; "$SDKMANAGER" --version 2>&1 || true
-            echo "=== sdkmanager list_installed ==="; "$SDKMANAGER" --list_installed 2>&1 | head -60 || true
-            echo "=== install log tail ==="; tail -100 /tmp/sdk-install.log 2>/dev/null || echo "no install log"
-          } > apk-build-debug.log
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add apk-build-debug.log
-          git commit -m "ci: dump android sdk diagnostics [skip ci]" || true
-          git push origin HEAD:arena/311627cd-note-pad-pro || true
+
 
       - name: Install JS dependencies
         run: npm ci
 
       - name: Build web assets and sync Capacitor
-        run: npm run cap:sync
+        run: |
+          set -o pipefail
+          npm run cap:sync 2>&1 | tee /tmp/capsync.log
 
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle.log
 
       - name: Rename APK
         run: |
@@ -95,3 +79,21 @@ jobs:
         with:
           name: NotePad-Pro-APK
           path: NotePad-Pro.apk
+
+      - name: Dump diagnostics on failure
+        if: failure()
+        run: |
+          {
+            echo "=== node/npm ==="; node --version 2>&1; npm --version 2>&1
+            echo "=== java ==="; java -version 2>&1 || true
+            echo "=== cap version ==="; npx cap --version 2>&1 || true
+            echo "=== capsync log tail ==="; tail -60 /tmp/capsync.log 2>/dev/null || echo "no capsync log"
+            echo "=== gradle log tail ==="; tail -80 /tmp/gradle.log 2>/dev/null || echo "no gradle log"
+            echo "=== www ==="; ls www 2>&1 || true
+            echo "=== android assets ==="; ls android/app/src/main/assets/public 2>&1 || true
+          } > apk-build-debug.log
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add apk-build-debug.log
+          git commit -m "ci: dump build diagnostics [skip ci]" || true
+          git push origin HEAD:arena/311627cd-note-pad-pro || true
