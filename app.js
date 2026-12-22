@@ -221,15 +221,20 @@ function drawPaper(ctx, paper){
 }
 
 function widthAt(stroke, pressure, tilt){
-  const p = (pressure && pressure > 0) ? pressure : 0.5;
-  const tiltDeg = Math.sqrt((tilt?.x||0)**2 + (tilt?.y||0)**2);
-  const tiltF = 1 + (tiltDeg / 60) * 0.30;               // tilting a brush widens it
+  const p = (pressure && pressure > 0) ? Math.min(1, pressure) : 0.5;
+  const tiltDeg = Math.hypot(tilt?.x || 0, tilt?.y || 0);
+  const tiltF = 1 + (Math.min(tiltDeg, 60) / 60) * 0.18; // tilting a brush widens it a little
   switch(stroke.tool){
-    case 'pencil': return Math.max(1.1, stroke.size * 0.55 * (0.55 + p * 0.95));
-    case 'marker': return stroke.size * 3.4 * (0.85 + p * 0.30);
+    case 'pencil': return Math.max(1.1, stroke.size * 0.62 * (0.62 + p * 0.75));
+    case 'marker': return stroke.size * 3.3 * (0.90 + p * 0.20);
     case 'eraser': return stroke.size * 3.4;
-    default:       return Math.max(1.1, stroke.size * (0.32 + p * 1.45) * tiltF); // pen
+    /* Keep a useful minimum width for a light touch and avoid the very
+       heavy maximum that made fast strokes look blobby. */
+    default:       return Math.max(1.1, stroke.size * (0.52 + p * 1.05) * tiltF); // pen
   }
+}
+function pointWidth(s, p){
+  return widthAt(s, p?.p || 0, { x: p?.tiltX || 0, y: p?.tiltY || 0 });
 }
 
 function strokeStyle(ctx, s){
@@ -246,22 +251,175 @@ function strokeStyle(ctx, s){
 
 function drawSegment(ctx, s, a, b){
   strokeStyle(ctx, s);
-  ctx.lineWidth = widthAt(s, ((a.p||0) + (b.p||0)) / 2, { x:(a.tiltX||0), y:(a.tiltY||0) });
+  ctx.lineWidth = (pointWidth(s, a) + pointWidth(s, b)) / 2;
   ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
 }
 
-function drawStroke(ctx, s){
-  const pts = s.points;
-  if(!pts.length) return;
-  ctx.save();
-  if(pts.length === 1){
-    strokeStyle(ctx, s);
-    ctx.beginPath();
-    ctx.arc(pts[0].x, pts[0].y, widthAt(s, pts[0].p, pts[0]) / 2, 0, 6.2832);
-    ctx.fill();
-  } else {
-    for(let i = 1; i < pts.length; i++) drawSegment(ctx, s, pts[i-1], pts[i]);
+function dedupeStrokePoints(pts){
+  const out = [];
+  for(const p of pts || []){
+    const last = out[out.length - 1];
+    if(!last || Math.hypot(p.x - last.x, p.y - last.y) > 0.35) out.push(p);
   }
+  return out.length ? out : (pts && pts.length ? [pts[0]] : []);
+}
+
+function smoothstep01(v){
+  const t = Math.min(1, Math.max(0, v));
+  return t * t * (3 - 2 * t);
+}
+
+function smoothSampleWidths(samples){
+  if(samples.length < 5) return;
+  const kernel = [1, 2, 3, 2, 1];
+  for(let pass = 0; pass < 2; pass++){
+    const next = samples.map((p, i) => {
+      let acc = 0, weight = 0;
+      for(let k = -2; k <= 2; k++){
+        const j = i + k;
+        if(j < 0 || j >= samples.length) continue;
+        const kw = kernel[k + 2];
+        acc += samples[j].w * kw;
+        weight += kw;
+      }
+      return weight ? acc / weight : p.w;
+    });
+    samples.forEach((p, i) => { p.w = next[i]; });
+  }
+}
+
+function applyStrokeTaper(s, samples){
+  if(samples.length < 2 || s.tool === 'marker' || s.tool === 'eraser') return;
+  const cum = [0];
+  let total = 0;
+  for(let i = 1; i < samples.length; i++){
+    total += Math.hypot(samples[i].x - samples[i-1].x, samples[i].y - samples[i-1].y);
+    cum.push(total);
+  }
+  if(total <= 0.5) return;
+  const taper = total < 46 ? Math.max(3, total * 0.34) : Math.min(18, 6 + total * 0.08);
+  samples.forEach((p, i) => {
+    const f = 0.22 + 0.78 * Math.min(
+      smoothstep01(cum[i] / taper),
+      smoothstep01((total - cum[i]) / taper)
+    );
+    p.w *= f;
+  });
+}
+
+/* Build the centreline actually painted for a stroke.
+   Stored points stay raw; final ink uses the same midpoint quadratic
+   curve that is drawn live, resampled evenly and given a smooth,
+   gently tapered width profile. Sharp corners are kept as joints. */
+function strokeSamples(s){
+  const pts = dedupeStrokePoints(s.points);
+  if(!pts.length) return [];
+  if(pts.length === 1) return [{ x: pts[0].x, y: pts[0].y, w: pointWidth(s, pts[0]) }];
+
+  const widths = pts.map(p => pointWidth(s, p));
+  if(s.smooth === false || pts.length === 2){
+    return pts.map((p, i) => ({ x: p.x, y: p.y, w: widths[i] }));
+  }
+
+  const avgW = widths.reduce((a, b) => a + b, 0) / widths.length;
+  const step = Math.min(3.6, Math.max(1.4, avgW * 0.34));
+  const joints = new Array(pts.length).fill(null);
+  for(let i = 1; i < pts.length - 1; i++){
+    const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+    const ax = b.x - a.x, ay = b.y - a.y;
+    const bx = c.x - b.x, by = c.y - b.y;
+    const l1 = Math.hypot(ax, ay), l2 = Math.hypot(bx, by);
+    const sharp = l1 > 4 && l2 > 4 && ((ax * bx + ay * by) / (l1 * l2) < 0.38);
+    joints[i] = sharp
+      ? { x: b.x, y: b.y, w: widths[i] }
+      : { x: (b.x + c.x) / 2, y: (b.y + c.y) / 2, w: (widths[i] + widths[i + 1]) / 2 };
+  }
+
+  const samples = [{ x: pts[0].x, y: pts[0].y, w: widths[0] }];
+  const pushBezier = (S, C, E) => {
+    const est = Math.hypot(C.x - S.x, C.y - S.y) + Math.hypot(E.x - C.x, E.y - C.y);
+    const steps = Math.max(1, Math.ceil(est / step));
+    for(let j = 1; j <= steps; j++){
+      const t = j / steps, u = 1 - t;
+      samples.push({
+        x: u * u * S.x + 2 * u * t * C.x + t * t * E.x,
+        y: u * u * S.y + 2 * u * t * C.y + t * t * E.y,
+        w: u * u * S.w + 2 * u * t * C.w + t * t * E.w
+      });
+    }
+  };
+
+  pushBezier(
+    { x: pts[0].x, y: pts[0].y, w: widths[0] },
+    { x: pts[1].x, y: pts[1].y, w: widths[1] },
+    joints[1]
+  );
+  for(let i = 1; i < pts.length - 2; i++){
+    pushBezier(
+      joints[i],
+      { x: pts[i + 1].x, y: pts[i + 1].y, w: widths[i + 1] },
+      joints[i + 1]
+    );
+  }
+
+  const tailStart = joints[pts.length - 2];
+  const tailEnd = pts[pts.length - 1];
+  const tailSteps = Math.max(1, Math.ceil(Math.hypot(tailEnd.x - tailStart.x, tailEnd.y - tailStart.y) / step));
+  for(let j = 1; j <= tailSteps; j++){
+    const t = j / tailSteps;
+    samples.push({
+      x: tailStart.x + (tailEnd.x - tailStart.x) * t,
+      y: tailStart.y + (tailEnd.y - tailStart.y) * t,
+      w: tailStart.w + (widths[widths.length - 1] - tailStart.w) * t
+    });
+  }
+
+  smoothSampleWidths(samples);
+  applyStrokeTaper(s, samples);
+  return samples;
+}
+
+function traceRibbonPath(ctx, samples){
+  if(!samples.length) return;
+  ctx.beginPath();
+  if(samples.length === 1){
+    const r = Math.max(0.4, samples[0].w / 2);
+    ctx.moveTo(samples[0].x + r, samples[0].y);
+    ctx.arc(samples[0].x, samples[0].y, r, 0, 6.2832);
+    ctx.fill();
+    return;
+  }
+
+  const left = [], right = [];
+  for(let i = 0; i < samples.length; i++){
+    const prev = samples[Math.max(0, i - 1)];
+    const next = samples[Math.min(samples.length - 1, i + 1)];
+    const dx = next.x - prev.x, dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy);
+    const nx = len ? -dy / len : 0;
+    const ny = len ? dx / len : 1;
+    const hw = Math.max(0.35, samples[i].w / 2);
+    left.push({ x: samples[i].x + nx * hw, y: samples[i].y + ny * hw });
+    right.push({ x: samples[i].x - nx * hw, y: samples[i].y - ny * hw });
+  }
+
+  ctx.moveTo(left[0].x, left[0].y);
+  for(let i = 1; i < left.length; i++) ctx.lineTo(left[i].x, left[i].y);
+  for(let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
+  ctx.closePath();
+
+  const first = samples[0], last = samples[samples.length - 1];
+  const r0 = Math.max(0.35, first.w / 2), r1 = Math.max(0.35, last.w / 2);
+  ctx.moveTo(first.x + r0, first.y); ctx.arc(first.x, first.y, r0, 0, 6.2832);
+  ctx.moveTo(last.x + r1, last.y); ctx.arc(last.x, last.y, r1, 0, 6.2832);
+  ctx.fill();
+}
+
+function drawStroke(ctx, s){
+  if(!s.points || !s.points.length) return;
+  ctx.save();
+  strokeStyle(ctx, s);
+  traceRibbonPath(ctx, strokeSamples(s));
   ctx.restore();
 }
 
@@ -452,7 +610,7 @@ function makeStroke(e, toolOverride){
   const s = state.settings;
   const stroke = {
     type:'stroke', id:uid(), tool: toolOverride || s.tool,
-    color: s.color, size: s.size,
+    color: s.color, size: s.size, smooth: s.smooth !== false,
     points: [pointFromEvent(e)]
   };
   /* Audio sync: stamp strokes written while a recording is running with
@@ -465,18 +623,58 @@ function makeStroke(e, toolOverride){
   return stroke;
 }
 
+let liveMid = null;     // last midpoint already painted for the active stroke
+let liveWidth = 0;      // exponentially smoothed live ink width
+
+function resetLiveInk(pt){
+  liveMid = pt ? { x: pt.x, y: pt.y } : null;
+  liveWidth = pt && activeStroke ? pointWidth(activeStroke, pt) : 0;
+}
+
+function clearLiveInk(){
+  liveMid = null;
+  liveWidth = 0;
+}
+
+/* Paint the next piece of the midpoint quadratic through a→b.
+   This trails the newest hardware sample by only one segment, but it
+   removes the visible corners that straight one-sample lines create. */
 function drawLiveSegment(a, b){
+  if(!activeStroke) return;
+  if(activeStroke.smooth === false){
+    inkCtx.save();
+    inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
+    drawSegment(inkCtx, activeStroke, a, b);
+    inkCtx.restore();
+    return;
+  }
+
+  if(!liveMid) resetLiveInk(a);
+  const targetW = (pointWidth(activeStroke, a) + pointWidth(activeStroke, b)) / 2;
+  liveWidth = liveWidth ? liveWidth * 0.58 + targetW * 0.42 : targetW;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+
   inkCtx.save();
   inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
-  drawSegment(inkCtx, activeStroke, a, b);
+  strokeStyle(inkCtx, activeStroke);
+  inkCtx.lineWidth = liveWidth;
+  inkCtx.beginPath();
+  inkCtx.moveTo(liveMid.x, liveMid.y);
+  inkCtx.quadraticCurveTo(a.x, a.y, mid.x, mid.y);
+  inkCtx.stroke();
   inkCtx.restore();
+
+  liveMid = mid;
 }
 
 function finishStroke(){
   const s = activeStroke; activeStroke = null; activeStrokePointer = null; activeStrokeType = null;
+  clearLiveInk();
   if(!s) return;
   s._at = Date.now();
-  if(s.points.length > 2 && state.settings.smooth) smoothPoints(s.points);
+  /* Raw samples are preserved for lasso/editing. strokeSamples() applies
+     the smooth curve and tapered width every time this stroke is drawn,
+     so the finished stroke matches what was seen while writing. */
   const page = curPage();
   pushHistory({ kind:'add', pageId: page.id, obj: s, index: page.objects.length - 1 });
   redrawInk();           // normalize live segments into the replayed stroke
@@ -487,21 +685,12 @@ function cancelStroke(){
   if(!activeStroke) return;
   removeObject(curPage().id, activeStroke);
   activeStroke = null; activeStrokePointer = null; activeStrokeType = null;
+  clearLiveInk();
   redrawInk();
 }
 
-/* Gentle midpoint smoothing, applied once when the pen lifts. */
-function smoothPoints(pts){
-  const out = pts.slice();
-  for(let i = 1; i < pts.length - 1; i++){
-    out[i] = {
-      x: (pts[i-1].x + 2*pts[i].x + pts[i+1].x) / 4,
-      y: (pts[i-1].y + 2*pts[i].y + pts[i+1].y) / 4,
-      p: pts[i].p, tiltX: pts[i].tiltX, tiltY: pts[i].tiltY
-    };
-  }
-  for(let i = 0; i < out.length; i++) pts[i] = out[i];
-}
+/* Older builds rewrote points here; smoothing is now render-time only
+   (see strokeSamples), so lasso moves and undo keep the original path. */
 
 function moveCursorRing(e){
   const tool = activeStroke ? activeStroke.tool : state.settings.tool;
@@ -509,7 +698,7 @@ function moveCursorRing(e){
   const pos = screenToPage(e.clientX, e.clientY);
   if(pos.x < 0 || pos.y < 0 || pos.x > PAGE_W || pos.y > PAGE_H){ cursorRing.hidden = true; return; }
   const fake = { tool, size: state.settings.size };
-  const d = Math.max(3, widthAt(fake, e.pressure || 0.5, e));
+  const d = Math.max(3, widthAt(fake, e.pressure || 0.5, { x: e.tiltX || 0, y: e.tiltY || 0 }));
   cursorRing.hidden = false;
   cursorRing.classList.toggle('eraser', tool === 'eraser');
   cursorRing.style.left = pos.x + 'px';
@@ -594,6 +783,7 @@ inkCanvas.addEventListener('pointerdown', e => {
   inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
   drawStroke(inkCtx, activeStroke);      // immediate dot feedback
   inkCtx.restore();
+  resetLiveInk(activeStroke.points[0]);
   moveCursorRing(e);
 });
 
@@ -1600,7 +1790,7 @@ function highlightSyncMoment(entry, tMs){
   for(const s of found){
     for(let i = 1; i < s.points.length; i++){
       const a = s.points[i-1], b = s.points[i];
-      lassoCtx.lineWidth = widthAt(s, ((a.p||0) + (b.p||0)) / 2, a) + 8;
+      lassoCtx.lineWidth = (pointWidth(s, a) + pointWidth(s, b)) / 2 + 8;
       lassoCtx.beginPath(); lassoCtx.moveTo(a.x, a.y); lassoCtx.lineTo(b.x, b.y); lassoCtx.stroke();
     }
   }
@@ -2039,7 +2229,7 @@ document.addEventListener('click', e => {
    reloads fresh, then a one-time "What's new" popup shows the notes.
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. */
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.1';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 
@@ -2561,19 +2751,15 @@ function buildOCRImage(objects){
   const x = c.getContext('2d');
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
   x.scale(2, 2);
-  x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#000000';
   for(const o of objects){
     if(o.type !== 'stroke' || o.tool === 'eraser') continue;
-    for(let i = 1; i < o.points.length; i++){
-      const a = o.points[i - 1], b = o.points[i];
-      x.lineWidth = Math.max(2, widthAt(o, ((a.p || 0) + (b.p || 0)) / 2, a));
-      x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke();
-    }
-    if(o.points.length === 1){
-      x.beginPath();
-      x.arc(o.points[0].x, o.points[0].y, Math.max(2, widthAt(o, o.points[0].p, o.points[0]) / 2), 0, 6.2832);
-      x.fillStyle = '#000000'; x.fill();
-    }
+    x.save();
+    x.globalCompositeOperation = 'source-over';
+    x.globalAlpha = 1;
+    x.fillStyle = '#000000';
+    x.strokeStyle = '#000000';
+    traceRibbonPath(x, strokeSamples(o));
+    x.restore();
   }
   return c;
 }

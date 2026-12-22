@@ -1,5 +1,5 @@
 {
-  "latest": "2.1.0",
+  "latest": "2.1.1",
   "force": false,
   "releases": {
     "2.0.0": {
@@ -15,6 +15,14 @@
         "Tap “Update now” and the app refreshes itself to the latest version",
         "Check for updates anytime from the ⋯ menu or the Home sidebar",
         "A “What’s new” popup shows the release notes after you update"
+      ]
+    },
+    "2.1.1": {
+      "notes": [
+        "Smoother, more natural handwriting — live curve smoothing with tapered stroke ends",
+        "Your finished stroke now keeps the same shape you saw while writing",
+        "More even pressure width, while sharp corners stay sharp",
+        "Turn off Natural ink in Stylus settings if you prefer the exact raw stylus path"
       ]
     }
   }

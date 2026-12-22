@@ -36,7 +36,7 @@ or a mouse/finger.
 ## Stylus writing
 
 - Pressure-sensitive line width (press harder → thicker ink) and tilt widening
-- Every hardware pen sample is used (`getCoalescedEvents`) for smooth ink
+- Every hardware pen sample is used (`getCoalescedEvents`); **Natural ink** draws a live midpoint curve with distance-smoothed pressure width and tapered ends, then replays that same curve when the pen lifts — sharp corners stay sharp, and Stylus settings can turn it off for the exact raw path
 - **Palm rejection** — rest your hand on the screen; only the pen writes
 - Flip the stylus to its **eraser end** to rub out ink
 - A live pressure/tilt readout + brush cursor ring while you write
