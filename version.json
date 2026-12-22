@@ -1,5 +1,5 @@
 {
-  "latest": "2.1.1",
+  "latest": "2.1.2",
   "force": false,
   "releases": {
     "2.0.0": {
@@ -23,6 +23,14 @@
         "Your finished stroke now keeps the same shape you saw while writing",
         "More even pressure width, while sharp corners stay sharp",
         "Turn off Natural ink in Stylus settings if you prefer the exact raw stylus path"
+      ]
+    },
+    "2.1.2": {
+      "notes": [
+        "Android app now updates itself: it checks GitHub for the latest release on its own",
+        "Tap Update now in the popup — the new APK downloads inside the app and the Android installer opens",
+        "No more browser downloads or hunting for the APK file every release",
+        "All sideload APKs now share one stable signing key, so updates install in place"
       ]
     }
   }

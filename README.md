@@ -98,9 +98,17 @@ npm install
 npm run apk:debug   # builds www, syncs, then ./gradlew assembleDebug
 ```
 
-The debug APK is signed with the debug key — perfect for personal use.
-For a Play Store release build you’d create a signing keystore and build
-a release AAB (`bundleRelease`) instead.
+The debug APK is signed with the repo’s stable **stock debug key**
+(`android/keystore/debug.keystore`, the public `androiddebugkey`/`android`
+credentials). That shared signature is what lets sideloaded releases update
+in place instead of failing with a signature mismatch on every CI build —
+never use that key for a Play Store release. For Play, create your own
+signing keystore and build a release AAB (`bundleRelease`) instead.
+
+The app also updates itself on Android: it polls the latest GitHub
+release’s `update.json`, and the update popup downloads the new APK in-app
+(SHA-256 verified by the small native `NotePadUpdaterPlugin`) and opens the
+Android installer. Android still requires one tap on **Install** there.
 
 > No Android Studio handy? The web app is also installable as a PWA:
 > serve it over http(s), open it in Android Chrome, and use
@@ -118,22 +126,29 @@ Or just open `index.html` in a browser. Your previous single-notebook save
 
 ## Auto-update
 
-The app checks the published **`version.json`** automatically — on load, every
-5 minutes while open, when the tab regains focus, and from **Check for updates**
-(Home sidebar / editor `⋯` menu).
+The app checks for updates automatically — on load, every 5 minutes while
+open, when the tab regains focus, and from **Check for updates** (Home sidebar
+/ editor `⋯` menu).
 
-- If the server version is newer, an **update popup** appears with the release
-  notes and **Update now / Later** buttons. *Later* snoozes it for 24 hours
-  (unless the release sets `"force": true`).
-- **Update now** clears the service-worker cache, unregisters the old worker,
-  reloads fresh, and then shows a one-time **“What’s new”** popup.
-- A service worker (`sw.js`) caches the app shell for offline use; `version.json`
-  is always fetched network-only so updates are seen immediately. The app is also
-  installable (PWA) via `manifest.webmanifest`.
+- **Web/PWA:** it reads the server’s **`version.json`**. If newer, an **update
+  popup** appears with the release notes and **Update now / Later** buttons
+  (*Later* snoozes 24 hours unless the release sets `"force": true`).
+  **Update now** clears the service-worker cache, unregisters the old worker,
+  and reloads fresh, then shows a one-time **“What’s new”** popup.
+- **Android APK:** the bundled `version.json` can’t change, so the app instead
+  fetches `releases/latest/download/update.json` from GitHub (falling back to
+  the Releases API). **Update now** downloads the new APK inside the app,
+  verifies its SHA-256, and opens the Android installer — no browser download
+  or file hunting; Android’s own **Install** tap is the only step left.
+- A service worker (`sw.js`) caches the web app shell for offline use;
+  `version.json` is always fetched network-only. The app is also installable
+  (PWA) via `manifest.webmanifest`.
 
 **Publishing a release:** bump the version in all three places — `latest` +
 `releases` notes in `version.json`, `APP_VERSION` in `app.js`, and
-`CACHE_VERSION` in `sw.js` — then deploy. Users get the popup on their next check.
+`CACHE_VERSION` in `sw.js` — then deploy/push. CI builds the APK and attaches
+`update.json` + `NotePad-Pro.apk` to the release; web users get the popup on
+their next check and Android users get it automatically too.
 
 ## Shortcuts
 

@@ -13,3 +13,7 @@ android/app/src/main/assets/capacitor.config.json
 android/app/src/main/assets/capacitor.plugins.json
 *.iml
 .idea/
+
+# NOTE: android/keystore/debug.keystore IS tracked on purpose. It is a public
+# stock Android debug key (password "android") used only so sideload APKs
+# share one signature and can update in place. Never use it for releases.

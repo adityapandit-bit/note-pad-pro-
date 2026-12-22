@@ -2222,19 +2222,25 @@ document.addEventListener('click', e => {
 });
 
 /* ================= Auto-update =================
-   The server publishes version.json. On load (and every 5 minutes, when
-   the tab regains focus, and whenever "Check for updates" is tapped) the
-   app compares it with the installed version. If the server is ahead, an
-   update popup appears; "Update now" clears the service-worker cache and
-   reloads fresh, then a one-time "What's new" popup shows the notes.
+   Web/PWA: the server publishes version.json; "Update now" clears the
+   service-worker cache and reloads fresh.
+   Android APK: the bundled version.json can never change, so the app
+   instead asks GitHub for the latest release (update.json / Releases API).
+   If it is ahead, the popup's "Update now" downloads the APK through the
+   native NotePadUpdater plugin and opens the Android installer — no
+   browser download and no manual file hunting. Android still requires
+   the user's final Install tap for sideloaded apps.
    To release: bump `latest` + notes in version.json, APP_VERSION here,
-   and CACHE_VERSION in sw.js — all to the same number. */
-const APP_VERSION = '2.1.1';
+   and CACHE_VERSION in sw.js — all to the same number. CI then builds
+   the APK and attaches update.json + NotePad-Pro.apk to the release. */
+const APP_VERSION = '2.1.2';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
+const KEY_PENDING = 'np_pendingAndroidUpdate';
 
 function storeGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
 function storeSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
+function storeRemove(k){ try{ localStorage.removeItem(k); }catch(e){} }
 function cmpVer(a, b){
   const pa = String(a || '0').split('.').map(Number), pb = String(b || '0').split('.').map(Number);
   for(let i = 0; i < Math.max(pa.length, pb.length); i++){
@@ -2246,6 +2252,100 @@ function cmpVer(a, b){
 function installedVersion(){
   const applied = storeGet(KEY_APPLIED);
   return (applied && cmpVer(applied, APP_VERSION) > 0) ? applied : APP_VERSION;
+}
+/* After an Android in-app update is actually installed, the new build
+   finds its own version recorded as pending and marks it applied so the
+   one-time "What's new" popup can show. If the user cancelled the
+   installer, APP_VERSION is still older and the popup simply returns. */
+function reconcilePendingUpdate(){
+  const pending = storeGet(KEY_PENDING);
+  if(pending && cmpVer(APP_VERSION, pending) >= 0){
+    storeSet(KEY_APPLIED, pending);
+    storeRemove(KEY_PENDING);
+  }
+}
+function isNativeAndroid(){
+  try{
+    const C = window.Capacitor;
+    if(!C) return false;
+    const platform = typeof C.getPlatform === 'function' ? C.getPlatform() : '';
+    if(platform === 'android') return true;
+    return typeof C.isNativePlatform === 'function' && C.isNativePlatform() && platform !== 'web';
+  }catch(e){ return false; }
+}
+function nativeUpdater(){
+  try{
+    const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.NotePadUpdater;
+    return p && typeof p.downloadAndInstall === 'function' ? p : null;
+  }catch(e){ return null; }
+}
+const UPDATE_REPO = 'adityapandit-bit/note-pad-pro-';
+const UPDATE_JSON_URL = `https://github.com/${UPDATE_REPO}/releases/latest/download/update.json`;
+const UPDATE_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
+function expectedApkUrl(version){
+  return `https://github.com/${UPDATE_REPO}/releases/download/v${version}/NotePad-Pro.apk`;
+}
+async function fetchJson(url){
+  const res = await fetch(url, { cache: 'no-store' });
+  if(!res.ok) throw new Error('Request failed: ' + res.status);
+  return res.json();
+}
+function notesFromReleaseBody(body){
+  if(!body) return [];
+  return String(body).split(/\r?\n/)
+    .map(line => line.trim().replace(/^[-*•]\s*/, '').replace(/^#+\s*/, ''))
+    .filter(line => line && !/^install:/i.test(line) && !/debug-signed APK/i.test(line))
+    .slice(0, 8);
+}
+async function loadRemoteUpdateData(){
+  try{
+    const data = await fetchJson(UPDATE_JSON_URL);
+    const latest = data.latest || data.version;
+    if(latest){
+      const notes = Array.isArray(data.notes) && data.notes.length ? data.notes
+        : (data.releases && data.releases[latest] && data.releases[latest].notes) || [];
+      return {
+        ...data, latest, version: latest, force: !!data.force,
+        apkUrl: data.apkUrl || expectedApkUrl(latest),
+        releases: data.releases || { [latest]: { notes } }
+      };
+    }
+  }catch(e){}
+  try{
+    const rel = await fetchJson(UPDATE_API_URL);
+    const latest = String(rel.tag_name || '').replace(/^v/, '');
+    if(latest){
+      const asset = (rel.assets || []).find(a => a.name === 'NotePad-Pro.apk');
+      const notes = notesFromReleaseBody(rel.body);
+      const digest = asset && asset.digest ? String(asset.digest).replace(/^sha256:/i, '') : '';
+      return {
+        latest, version: latest, force: false,
+        apkUrl: (asset && asset.browser_download_url) || expectedApkUrl(latest),
+        sha256: digest, notes, releases: { [latest]: { notes } }
+      };
+    }
+  }catch(e){}
+  const rawUrls = [
+    `https://raw.githubusercontent.com/${UPDATE_REPO}/arena%2F311627cd-note-pad-pro/version.json`,
+    `https://raw.githubusercontent.com/${UPDATE_REPO}/main/version.json`
+  ];
+  for(const url of rawUrls){
+    try{
+      const data = await fetchJson(url);
+      const latest = data.latest || data.version;
+      if(latest) return { ...data, latest, version: latest, apkUrl: data.apkUrl || expectedApkUrl(latest) };
+    }catch(e){}
+  }
+  return null;
+}
+async function loadUpdateData(){
+  if(isNativeAndroid()){
+    const remote = await loadRemoteUpdateData();
+    if(remote) return remote;
+  }
+  const res = await fetch('version.json?' + Date.now(), { cache: 'no-store' });
+  if(!res.ok) throw new Error('version.json unavailable');
+  return res.json();
 }
 function releaseNotes(data, version){
   const n = data && data.releases && data.releases[version] && data.releases[version].notes;
@@ -2260,6 +2360,7 @@ let pendingUpdateData = null, updateCheckInFlight = false, lastUpdateCheckAt = 0
 let waitingWorker = null, swRegistration = null;
 
 function maybeShowWhatsNew(data){
+  reconcilePendingUpdate();
   const applied = storeGet(KEY_APPLIED);
   let lastSeen = storeGet(KEY_SEEN);
   if(!lastSeen){ storeSet(KEY_SEEN, APP_VERSION); lastSeen = APP_VERSION; }
@@ -2282,6 +2383,8 @@ function showUpdatePopup(data){
   $('#updateLaterBtn').disabled = false;
   $('#updateForceNote').hidden = !force;
   $('#updateProgress').hidden = true;
+  const progressBar = $('#updateProgressBar');
+  if(progressBar){ progressBar.style.width = '38%'; progressBar.style.animation = ''; }
   const nowBtn = $('#updateNowBtn');
   nowBtn.disabled = false; nowBtn.textContent = 'Update now';
   $('#updateModal').hidden = false;
@@ -2297,9 +2400,7 @@ async function checkForUpdates(opts){
   updateCheckInFlight = true;
   lastUpdateCheckAt = Date.now();
   try{
-    const res = await fetch('version.json?' + Date.now(), { cache: 'no-store' });
-    if(!res.ok) throw new Error('version.json unavailable');
-    const data = await res.json();
+    const data = await loadUpdateData();
     pendingUpdateData = data;
     maybeShowWhatsNew(data);
     const latest = data.latest || data.version;
@@ -2326,10 +2427,60 @@ async function checkForUpdates(opts){
     updateCheckInFlight = false;
   }
 }
+async function applyAndroidUpdate(data, latest){
+  const nowBtn = $('#updateNowBtn'), laterBtn = $('#updateLaterBtn'), prog = $('#updateProgress');
+  const bar = $('#updateProgressBar');
+  const resetButtons = () => {
+    nowBtn.disabled = false; laterBtn.disabled = false; nowBtn.textContent = 'Update now';
+    prog.hidden = true;
+    if(bar){ bar.style.width = '38%'; bar.style.animation = ''; }
+  };
+  nowBtn.disabled = true; laterBtn.disabled = true; nowBtn.textContent = 'Downloading update…';
+  prog.hidden = false;
+  if(bar){ bar.style.width = '4%'; bar.style.animation = 'none'; }
+  storeSet(KEY_PENDING, latest);
+  const apkUrl = data.apkUrl || expectedApkUrl(latest);
+  const plug = nativeUpdater();
+  let listener = null;
+  try{
+    if(plug && typeof plug.addListener === 'function'){
+      try{
+        listener = await plug.addListener('downloadProgress', ev => {
+          const pct = ev && typeof ev.percent === 'number' ? Math.max(4, Math.min(100, Math.round(ev.percent))) : null;
+          if(pct != null){
+            if(bar) bar.style.width = pct + '%';
+            nowBtn.textContent = `Downloading… ${pct}%`;
+          }
+        });
+      }catch(e){}
+    }
+    if(plug){
+      const res = await plug.downloadAndInstall({ url: apkUrl, sha256: data.sha256 || '' });
+      try{ if(listener && listener.remove) listener.remove(); }catch(e){}
+      $('#updateModal').hidden = true;
+      resetButtons();
+      if(res && res.needsInstallPermission){
+        toast('Pehle “Install unknown apps” permission allow karo, phir Check for updates se Update now dobara tap karo');
+      } else {
+        toast('Installer khul gaya hai — wahan Install tap kar do');
+      }
+      return;
+    }
+    window.open(apkUrl, '_blank');
+    $('#updateModal').hidden = true;
+    resetButtons();
+    toast('APK download khul gaya hai — download karke install kar do');
+  }catch(e){
+    try{ if(listener && listener.remove) listener.remove(); }catch(err){}
+    resetButtons();
+    toast('Update download nahi ho paya — internet check karke dobara try karo');
+  }
+}
 async function applyUpdate(){
   const data = pendingUpdateData;
   const latest = data && (data.latest || data.version);
   if(!latest) return;
+  if(isNativeAndroid()) return applyAndroidUpdate(data, latest);
   const nowBtn = $('#updateNowBtn'), laterBtn = $('#updateLaterBtn');
   nowBtn.disabled = true; nowBtn.textContent = 'Updating…';
   laterBtn.disabled = true;

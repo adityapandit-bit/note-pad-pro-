@@ -1,9 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it to the v2.1.1 GitHub Release,
-# so anyone can download and install it directly:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.1
+# Java + the Android SDK) and attaches it + update.json to the v2.1.2
+# GitHub Release. Installed apps poll update.json (via releases/latest)
+# and self-update from the popup:
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.2
 
 on:
   push:
@@ -67,28 +68,48 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk NotePad-Pro.apk
           ls -lh NotePad-Pro.apk
 
-      - name: Attach APK to the v2.1.1 release
+      # Every release must carry the same signer (the committed stock debug
+      # key in android/keystore) or Android will refuse in-place updates.
+      - name: Verify stable signing certificate
+        run: |
+          APKSIGNER="$(command -v apksigner || echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/36.0.0/apksigner")"
+          "$APKSIGNER" verify --print-certs NotePad-Pro.apk
+
+      # Manifest polled by installed apps (releases/latest/download/update.json)
+      - name: Create update.json manifest
+        run: |
+          python3 scripts/make-update-json.py NotePad-Pro.apk update.json
+          cat update.json
+
+      - name: Attach APK to the v2.1.2 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.1
+          tag_name: v2.1.2
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.1 — smoother natural ink
+          name: NotePad Pro v2.1.2 — in-app Android updates
           body: |
-            NotePad Pro v2.1.1 (debug-signed APK for sideload installation)
+            NotePad Pro v2.1.2 (debug-signed APK for sideload installation)
 
-            - Smoother natural handwriting: live midpoint-curve ink with evenly smoothed pressure width and tapered stroke ends
-            - Finished strokes now keep the same shape you saw while writing
-            - Fixed tilt handling in the cursor ring, waveform highlight and OCR image
+            - The Android app now checks GitHub for updates by itself and shows the update popup
+            - Tap "Update now" inside the app: the new APK downloads in-app (SHA-256 verified) and the Android installer opens — no browser download needed
+            - Every sideload APK is now signed with the same stable debug key, so future releases install as normal in-place updates
+            - Includes the smoother natural ink from v2.1.1
 
-            Install: download NotePad-Pro.apk, open it on Android, and allow installation from your browser/files app if prompted.
-          files: NotePad-Pro.apk
+            First install note: v2.1.2 is the first build with the stable signing key, so installing it over older ephemeral-signed builds needs one uninstall first (export important notes as PNG before that). After this one-time step, updates install in place.
+
+            Manual install: download NotePad-Pro.apk, open it on Android, and allow installation from your browser/files app if prompted.
+          files: |
+            NotePad-Pro.apk
+            update.json
           fail_on_unmatched_files: true
 
       - name: Upload APK as workflow artifact (backup)
         uses: actions/upload-artifact@v4
         with:
           name: NotePad-Pro-APK
-          path: NotePad-Pro.apk
+          path: |
+            NotePad-Pro.apk
+            update.json
 
       - name: Dump diagnostics on failure
         if: failure()
