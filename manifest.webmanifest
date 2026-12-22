@@ -1,0 +1,12 @@
+{
+  "name": "NotePad Pro",
+  "short_name": "NotePad",
+  "description": "Handwrite, type and record notes with a stylus.",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

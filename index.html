@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#050505">
+<title>NotePad Pro — Handwrite notes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+</head>
+<body data-screen="home">
+
+<!-- ================= HOME / LIBRARY ================= -->
+<div id="homeView">
+  <aside id="sideNav" aria-label="Library navigation">
+    <button id="sideCollapse" class="side-collapse" title="Collapse sidebar" aria-label="Collapse sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+    </button>
+    <nav class="side-items">
+      <button class="side-item active" id="navHome">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22v-8h6v8"/></svg>
+        <span>Home</span>
+      </button>
+      <button class="side-item" id="navAsk">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></svg>
+        <span>Ask</span>
+      </button>
+      <button class="side-item" id="navDiscover">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="5" cy="19" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="19" r="1.6" fill="currentColor" stroke="none"/></svg>
+        <span>Discover</span>
+      </button>
+
+      <div class="side-head">
+        <span>Tags</span>
+        <button id="addFolderBtn" title="New folder / tag" aria-label="New folder">+</button>
+      </div>
+      <div id="folderList"></div>
+    </nav>
+    <p class="side-foot">Notes are stored privately<br>on this device.</p>
+    <div class="side-version">
+      <span id="appVersionLabel">v2.0.0</span>
+      <button id="checkUpdatesBtnHome" class="check-updates-btn">Check for updates</button>
+    </div>
+  </aside>
+  <div id="sideScrim" hidden></div>
+
+  <main id="homeMain">
+    <div class="home-glow" aria-hidden="true"></div>
+    <header class="home-top">
+      <button id="sideMenuBtn" class="circle-btn dark" aria-label="Open navigation">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="home-top-spacer"></div>
+      <div id="homeSearchWrap" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="homeSearchInput" type="search" placeholder="Search notes…" aria-label="Search notes">
+      </div>
+      <div class="search-pill">
+        <button id="homeSearchBtn" aria-label="Search notes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        </button>
+        <button id="avatarBtn" class="avatar" title="Local profile" aria-label="Local profile">N</button>
+      </div>
+    </header>
+
+    <h1 id="greetingTitle">Good afternoon</h1>
+    <p id="greetingSub">Anything on your mind?</p>
+
+    <div class="home-tabsrow">
+      <div class="home-tabs" role="tablist">
+        <button class="home-tab active" data-tab="all" role="tab">All</button>
+        <button class="home-tab" data-tab="favorites" role="tab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7Z"/></svg>
+          Favorites
+        </button>
+        <button class="home-tab" data-tab="shared" role="tab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.8-3 2.9-4.5 5.5-4.5s4.7 1.5 5.5 4.5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.6c2 .3 3.4 1.7 4 4.4"/></svg>
+          Shared
+        </button>
+        <button class="home-tab" data-tab="bin" role="tab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          Bin
+        </button>
+      </div>
+      <div class="home-sortwrap">
+        <button id="sortBtn" title="Sort notes">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v16"/><path d="m5 13 7 7 7-7"/></svg>
+          <span id="sortLabel">Last modified</span>
+        </button>
+        <div id="sortMenu" hidden>
+          <button data-sort="modified">Last modified</button>
+          <button data-sort="created">Date created</button>
+          <button data-sort="title">Title A–Z</button>
+        </div>
+        <button id="viewToggleBtn" class="grid-toggle" title="Toggle grid / list view" aria-label="Toggle grid or list view">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <section id="emptyState">
+      <h2>Create your first note</h2>
+      <div class="create-grid">
+        <button class="create-card" data-create="handwrite">
+          <span class="create-icon c-blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15c2-6 3.5-6 4.5-1 .8 3.6 2.6 3 4.5-1.5"/></svg></span>
+          <span>Handwrite</span>
+        </button>
+        <button class="create-card" data-create="type">
+          <span class="create-icon c-green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 6V4h14v2"/><path d="M12 4v16"/><path d="M9 20h6"/></svg></span>
+          <span>Type</span>
+        </button>
+        <button class="create-card" data-create="record">
+          <span class="create-icon c-coral"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg></span>
+          <span>Record</span>
+        </button>
+        <button class="create-card" data-create="file">
+          <span class="create-icon c-purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></span>
+          <span>File</span>
+        </button>
+        <button class="create-card" data-create="scan">
+          <span class="create-icon c-teal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M21 16v3a2 2 0 0 1-2 2h-3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M3 12h18"/></svg></span>
+          <span>Scan</span>
+        </button>
+        <button class="create-card" data-create="website">
+          <span class="create-icon c-amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg></span>
+          <span>Website</span>
+        </button>
+      </div>
+      <p class="empty-hint">Pick one to get started, or tap <b>+</b> for more options.</p>
+      <button id="loadSampleBtn" class="sample-link">or explore a sample notebook</button>
+    </section>
+
+    <section id="notesWrap" hidden>
+      <div id="notesGrid"></div>
+      <p id="notesEmptyMsg" hidden></p>
+    </section>
+  </main>
+
+  <button id="homeFab" title="Create a new note" aria-label="Create a new note">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+</div>
+
+<!-- ================= EDITOR ================= -->
+<div id="editorView" hidden>
+  <aside id="pagesPanel" aria-label="Note panel">
+    <div class="note-panel-top">
+      <button id="backBtn" class="circle-btn" title="Back to all notes" aria-label="Back to all notes">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="m11 18-6-6 6-6"/></svg>
+      </button>
+      <span id="saveStatus" title="Saved automatically on this device"><span class="dot"></span><span id="saveStatusText">Saved</span></span>
+    </div>
+    <input id="notebookTitle" type="text" value="New note" aria-label="Note title" spellcheck="false">
+    <p id="noteTimestamp">Today</p>
+
+    <div class="overview-card">
+      <svg class="ov-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></svg>
+      <div>
+        <h3>Get more out of your note</h3>
+        <p>Overview from your typed text, on its own page.</p>
+      </div>
+      <button id="overviewBtn">Create overview
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+      </button>
+    </div>
+
+    <div class="panel-section">
+      <div class="panel-head">
+        <h2>Sources <span class="chev">⌄</span></h2>
+        <div class="source-add-wrap">
+          <button id="addSourceBtn" class="mini-plus" title="Add a source — website, photo or recording" aria-label="Add a source">+</button>
+          <div id="sourceMenu" hidden>
+            <button data-source-action="website">Add a website</button>
+            <button data-source-action="photo">Add a photo</button>
+            <button data-source-action="record">Record audio</button>
+            <button data-source-action="file">Attach a file</button>
+          </div>
+        </div>
+      </div>
+      <div id="pageList"></div>
+      <div class="pages-add-row">
+        <button id="addPageBtn" class="small-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          Add page
+        </button>
+      </div>
+    </div>
+
+    <div class="panel-section" id="recordingsWrap">
+      <h2>Recordings</h2>
+      <div id="recordingsList"><p class="panel-hint">No recordings yet — tap + to record one.</p></div>
+    </div>
+
+    <div class="panel-section" id="sourcesWrap">
+      <h2>Websites &amp; files</h2>
+      <div id="sourcesList"><p class="panel-hint">Nothing attached yet.</p></div>
+    </div>
+
+    <div class="panel-section">
+      <h2>Paper</h2>
+      <div class="paper-grid" id="paperGrid">
+        <button data-paper="lined" title="Lined paper"><span class="paper-swatch lined"></span>Lined</button>
+        <button data-paper="blank" title="Blank paper"><span class="paper-swatch blank"></span>Blank</button>
+        <button data-paper="grid" title="Squared / grid paper"><span class="paper-swatch grid"></span>Grid</button>
+        <button data-paper="dots" title="Dot grid paper"><span class="paper-swatch dots"></span>Dots</button>
+        <button data-paper="dark" title="Dark paper"><span class="paper-swatch dark"></span>Dark</button>
+      </div>
+    </div>
+
+    <div class="panel-section">
+      <h2>Stylus settings</h2>
+      <label class="toggle-row">
+        <input type="checkbox" id="palmToggle" checked>
+        <span class="switch"></span>
+        <span>Palm rejection<small>Rest your hand while writing — touches are ignored</small></span>
+      </label>
+      <label class="toggle-row">
+        <input type="checkbox" id="stylusOnlyToggle">
+        <span class="switch"></span>
+        <span>Stylus only<small>Finger &amp; mouse drags move the page instead of writing</small></span>
+      </label>
+      <label class="toggle-row">
+        <input type="checkbox" id="smoothToggle" checked>
+        <span class="switch"></span>
+        <span>Smooth ink<small>Softens shaky strokes as you finish them</small></span>
+      </label>
+    </div>
+
+    <div class="panel-section danger-zone">
+      <button id="clearPageBtn" class="danger-btn">Clear this page</button>
+      <button id="deleteNoteBtn" class="danger-btn ghost">Delete this note</button>
+    </div>
+
+    <div class="ask-dock">
+      <div id="askAnswer" hidden></div>
+      <form id="askForm">
+        <button type="button" id="askMicBtn" title="Voice ask" aria-label="Voice ask">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        </button>
+        <input id="askInput" type="text" placeholder="Ask this note…" aria-label="Ask this note" autocomplete="off">
+        <button type="submit" id="askSubmitBtn" title="Ask" aria-label="Ask">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <main id="stageWrap">
+    <div id="stage">
+      <div id="pageStack">
+        <canvas id="paperCanvas"></canvas>
+        <canvas id="inkCanvas"></canvas>
+        <canvas id="lassoCanvas"></canvas>
+        <div id="cursorRing" hidden></div>
+      </div>
+    </div>
+
+    <!-- top-left utility pill -->
+    <div id="editorTopLeft" class="pillbar">
+      <button id="pagesToggle" title="Show / hide note panel" aria-label="Toggle note panel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9.5 4v16"/></svg>
+      </button>
+      <button id="addPageQuick" title="Add a page" aria-label="Add a page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8.5v7M8.5 12h7"/></svg>
+      </button>
+      <button id="findBtn" title="Ask / search this note" aria-label="Search this note">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      </button>
+      <button id="layersBtn" title="Paper &amp; stylus settings" aria-label="Paper and stylus settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 4.9-9 4.9-9-4.9Z"/><path d="m3 11.9 9 4.9 9-4.9"/><path d="m3 16.9 9 4.9 9-4.9"/></svg>
+      </button>
+    </div>
+
+    <!-- main tool pill -->
+    <div id="toolbar" class="pillbar" aria-label="Writing tools">
+      <button id="undoBtn" class="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+      </button>
+      <button id="redoBtn" class="icon-btn" title="Redo (Ctrl+Y)" aria-label="Redo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+      </button>
+      <span class="pill-div"></span>
+      <button class="tool-btn" data-tool="pan" title="Hand — drag to move the page, pinch to zoom (H or hold Space)" aria-label="Pan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><path d="M2 12h20"/><path d="m9 5 3-3 3 3"/><path d="m9 19 3 3 3-3"/><path d="m5 9-3 3 3 3"/><path d="m19 9 3 3-3 3"/></svg>
+      </button>
+      <button class="tool-btn" data-tool="pen" title="Pen — pressure-sensitive ink (P)" aria-label="Pen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19 7-7 3 3-7 7-3-3z"/><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="m2 2 7.6 7.6"/><circle cx="11" cy="11" r="2"/></svg>
+      </button>
+      <button class="tool-btn" data-tool="pencil" title="Pencil (N)" aria-label="Pencil">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+      </button>
+      <button class="tool-btn" data-tool="marker" title="Marker (M)" aria-label="Marker">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 2-7 20-4-4 6-12Z"/><path d="m11 18 4-4"/></svg>
+      </button>
+      <button class="tool-btn" data-tool="eraser" title="Eraser — scrub ink away (E)" aria-label="Eraser">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+      </button>
+      <button class="tool-btn" data-tool="lasso" title="Lasso — circle things to select, drag to move, corner to resize (L)" aria-label="Lasso">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="11" cy="11" rx="8" ry="5.2" transform="rotate(-18 11 11)" stroke-dasharray="3.5 2.6"/><path d="m15.5 15.5 4 4.5"/><circle cx="20" cy="20.5" r="1.4" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <span class="pill-div"></span>
+      <button id="insertImageBtn" title="Insert an image on this page" aria-label="Insert image">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m21 16-5-5L5 20"/></svg>
+      </button>
+      <button class="tool-btn" data-tool="text" title="Typed text (T) — click the page, type, click away" aria-label="Text">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+      </button>
+      <button id="toolbarCollapse" title="Hide toolbars" aria-label="Hide toolbars">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 15-6-6-6 6"/></svg>
+      </button>
+    </div>
+
+    <!-- tool options pill -->
+    <div id="toolOptions" class="pillbar">
+      <label id="customColorWrap" class="color-preview" title="Custom ink colour">
+        <span id="colorPreview"></span>
+        <input type="color" id="customColor" value="#f5f5f5">
+      </label>
+      <div class="swatches" id="swatches">
+        <button class="swatch" data-color="#f5f5f5" style="--c:#f5f5f5" title="White"></button>
+        <button class="swatch" data-color="#232946" style="--c:#232946" title="Ink navy"></button>
+        <button class="swatch" data-color="#5b8cff" style="--c:#5b8cff" title="Blue pen"></button>
+        <button class="swatch" data-color="#ff6b6b" style="--c:#ff6b6b" title="Red pen"></button>
+        <button class="swatch" data-color="#4ade80" style="--c:#4ade80" title="Green"></button>
+        <button class="swatch" data-color="#c084fc" style="--c:#c084fc" title="Purple"></button>
+        <button class="swatch" data-color="#fb923c" style="--c:#fb923c" title="Orange"></button>
+        <button class="swatch" data-color="#a8b0bd" style="--c:#a8b0bd" title="Grey"></button>
+        <button class="swatch" data-color="#f2b705" style="--c:#f2b705" title="Yellow highlighter"></button>
+      </div>
+      <span class="pill-div"></span>
+      <div class="size-presets">
+        <button data-size="3" class="sz1" title="Fine (3)"><i></i></button>
+        <button data-size="7" class="sz2" title="Medium (7)"><i></i></button>
+        <button data-size="14" class="sz3" title="Bold (14)"><i></i></button>
+        <button data-size="24" class="sz4" title="Extra bold (24)"><i></i></button>
+      </div>
+      <input type="range" id="sizeRange" min="1" max="30" step="1" value="7" aria-label="Brush size">
+      <span id="sizeVal">7</span>
+      <span class="size-preview" hidden><span id="sizeDot"></span></span>
+    </div>
+
+    <!-- top-right -->
+    <div id="editorTopRight">
+      <button id="focusBtn" class="circle-btn" title="Focus mode — hide everything except the page (Esc to exit)" aria-label="Focus mode">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+      <button id="moreBtn" class="circle-btn" title="More actions" aria-label="More actions">
+        <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+      </button>
+      <div id="moreMenu" hidden>
+        <button id="favoriteBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7Z"/></svg>
+          <span>Favorite</span>
+        </button>
+        <button id="shareBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="2.6"/><circle cx="17" cy="6" r="2.6"/><circle cx="17" cy="18" r="2.6"/><path d="m8.3 10.8 6.3-3.6M8.3 13.2l6.3 3.6"/></svg>
+          <span>Shared</span>
+        </button>
+        <button id="ocrMenuBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/><path d="M5 12h14" opacity=".45"/></svg>
+          <span>Handwriting → Text (whole page)</span>
+        </button>
+        <button id="exportBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+          <span>Export page as PNG</span>
+        </button>
+        <button id="printBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>
+          <span>Print / save as PDF</span>
+        </button>
+        <button id="fullscreenBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+          <span>Fullscreen</span>
+        </button>
+        <button id="checkUpdatesBtnMenu" class="check-updates-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg>
+          <span>Check for updates</span>
+        </button>
+        <button id="helpBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3A2.6 2.6 0 1 1 12 12.4V14"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/></svg>
+          <span>Help &amp; shortcuts</span>
+        </button>
+        <button id="deleteNoteBtn2" class="menu-danger">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <span>Delete this note</span>
+        </button>
+      </div>
+    </div>
+
+    <button id="showToolbarBtn" hidden>Show tools</button>
+
+    <div id="selectionBar" hidden>
+      <span id="selectionInfo">1 selected</span>
+      <span class="sel-hint">drag to move · corner to resize</span>
+      <button id="selectionOCR" title="Recognize selected handwriting as typed text">Handwriting → Text</button>
+      <button id="selectionDuplicate">Duplicate</button>
+      <button id="selectionDelete" class="sel-danger">Delete</button>
+      <button id="selectionDone">Done</button>
+    </div>
+
+    <div id="bottomBar">
+      <div id="stylusHud" title="Stylus status">
+        <span class="hud-dot" id="hudDot"></span>
+        <span id="hudText">Stylus ready — start writing anywhere on the page</span>
+        <span class="pressure-bar"><i id="pressureFill"></i></span>
+      </div>
+      <div id="pageNav">
+        <button id="prevPage" title="Previous page (PageUp)" aria-label="Previous page">‹</button>
+        <span id="pageNavLabel">Page 1 / 1</span>
+        <button id="nextPage" title="Next page (PageDown)" aria-label="Next page">›</button>
+        <button id="addPageBottom" title="Add a page" aria-label="Add a page">+</button>
+      </div>
+      <div id="zoomControls">
+        <button id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button>
+        <span id="zoomLabel">100%</span>
+        <button id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+        <button id="zoomFit" class="wide" title="Fit page to screen (F)">Fit</button>
+      </div>
+    </div>
+
+    <button id="exitFocusBtn" title="Leave focus mode">Show tools</button>
+  </main>
+</div>
+
+<!-- ================= CREATE SHEET ================= -->
+<div id="createSheet" hidden>
+  <div class="sheet-backdrop" data-close-sheet></div>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-label="Let's get started">
+    <button id="sheetClose" class="sheet-x" aria-label="Close">×</button>
+    <h2>Let&rsquo;s get started</h2>
+    <div class="sheet-grid">
+      <button data-create="handwrite">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15c2-6 3.5-6 4.5-1 .8 3.6 2.6 3 4.5-1.5"/></svg>
+        <span>Handwrite</span>
+      </button>
+      <button data-create="record">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+        <span>Record</span>
+      </button>
+      <button data-create="type">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M5 6V4h14v2"/><path d="M12 4v16"/></svg>
+        <span>Type</span>
+      </button>
+      <button data-create="file">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg>
+        <span>File</span><small>PDF, images, audio…</small>
+      </button>
+    </div>
+    <div class="sheet-list">
+      <button data-create="photo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4Z"/><circle cx="12" cy="13" r="3.5"/></svg>
+        <span>Take Photo</span><small>Capture now</small>
+      </button>
+      <button data-create="scan">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V5a2 2 0 0 1 2-2h3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M21 16v3a2 2 0 0 1-2 2h-3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M3 12h18"/></svg>
+        <span>Scan Documents</span><small>Use the camera</small>
+      </button>
+      <button data-create="choosePhotos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m21 16-5-5L5 20"/></svg>
+        <span>Choose Photos</span><small>From your device</small>
+      </button>
+      <button data-create="website">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1.5 1.5"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1.5-1.5"/></svg>
+        <span>Add a Website</span><small>Paste a link</small>
+      </button>
+    </div>
+    <div class="sheet-divider"></div>
+    <button class="sheet-folder" data-create="folder">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+      <span>Folder</span><small>New folder + note</small>
+    </button>
+  </div>
+</div>
+
+<!-- ================= SMALL MODALS ================= -->
+<div id="websiteModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-website></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Add a website">
+    <h2>Add a website</h2>
+    <label>Title <span class="optional">(optional)</span>
+      <input id="websiteTitleInput" type="text" placeholder="Page title">
+    </label>
+    <label>Link
+      <input id="websiteUrlInput" type="url" placeholder="https://example.com/article" inputmode="url">
+    </label>
+    <div class="modal-actions">
+      <button id="websiteCancel" class="btn-ghost">Cancel</button>
+      <button id="websiteSubmit" class="btn-primary">Add website</button>
+    </div>
+  </div>
+</div>
+
+<div id="folderModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-folder></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="New folder">
+    <h2>New folder</h2>
+    <label>Name
+      <input id="folderNameInput" type="text" placeholder="e.g. Work, Study, Ideas">
+    </label>
+    <div class="modal-actions">
+      <button id="folderCancel" class="btn-ghost">Cancel</button>
+      <button id="folderSubmit" class="btn-primary">Create folder</button>
+    </div>
+  </div>
+</div>
+
+<div id="recorderModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-recorder></div>
+  <div class="modal-card rec-card" role="dialog" aria-modal="true" aria-label="Record audio">
+    <h2>Record audio</h2>
+    <p id="recStatus" class="rec-status">Tap record and speak — the audio is saved to this note.</p>
+    <div id="recTimer">0:00</div>
+    <button id="recToggleBtn" class="rec-btn" aria-label="Start or stop recording">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+    </button>
+    <audio id="recPreview" controls hidden></audio>
+    <div class="modal-actions">
+      <button id="recCancel" class="btn-ghost">Cancel</button>
+      <button id="recSaveBtn" class="btn-primary" disabled>Save recording</button>
+    </div>
+  </div>
+</div>
+
+<div id="overviewModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-overview></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Note overview">
+    <h2>Overview</h2>
+    <div id="overviewContent"></div>
+    <div class="modal-actions">
+      <button id="overviewClose" class="btn-ghost">Close</button>
+      <button id="overviewAddBtn" class="btn-primary">Add as new page</button>
+    </div>
+  </div>
+</div>
+
+<div id="helpModal" hidden>
+  <div class="help-card" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <button id="helpClose" class="icon-btn help-x" aria-label="Close help">×</button>
+    <h2 id="helpTitle">Writing with a stylus</h2>
+    <p>NotePad Pro is built for pen input. It uses your stylus's <b>pressure</b> and <b>tilt</b> —
+      press harder for a thicker line, just like a real pen. Hovering shows a live pressure
+      readout in the bottom bar.</p>
+    <h3>Tools &amp; shortcuts</h3>
+    <table>
+      <tr><td><kbd>P</kbd> / <kbd>B</kbd></td><td>Pen</td><td><kbd>N</kbd></td><td>Pencil</td></tr>
+      <tr><td><kbd>M</kbd></td><td>Marker</td><td><kbd>E</kbd></td><td>Eraser</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Typed text</td><td><kbd>H</kbd></td><td>Hand / pan</td></tr>
+      <tr><td><kbd>L</kbd></td><td>Lasso select</td><td><kbd>Del</kbd></td><td>Delete selection</td></tr>
+      <tr><td><kbd>Space</kbd> + drag</td><td>Pan the page</td><td><kbd>[</kbd> <kbd>]</kbd></td><td>Brush smaller / bigger</td></tr>
+      <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>Undo</td><td><kbd>Ctrl</kbd>+<kbd>Y</kbd></td><td>Redo</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Fit page</td><td><kbd>PgUp</kbd>/<kbd>PgDn</kbd></td><td>Previous / next page</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Exit focus mode</td><td><kbd>Ctrl</kbd>+scroll</td><td>Zoom at cursor</td></tr>
+    </table>
+    <h3>Tips</h3>
+    <ul>
+      <li>Turn on <b>Palm rejection</b> (note panel) and rest your hand on the tablet — only the stylus writes.</li>
+      <li>Flip your stylus to its <b>eraser end</b> and rub — it erases, whatever tool is selected.</li>
+      <li>Zoom in with pinch or <kbd>Ctrl</kbd>+scroll for neat handwriting.</li>
+      <li>Circle writing with the <b>Lasso (L)</b> to move/resize it, then tap <b>Handwriting → Text</b> to convert it with OCR.</li>
+      <li>Use <b>Ask this note</b> at the bottom of the note panel to search your typed text.</li>
+      <li>Everything saves automatically on this device. Use <b>PNG</b> to download a page image,
+          or <b>PDF</b> to print / save as PDF.</li>
+    </ul>
+  </div>
+</div>
+
+<input type="file" id="fileInput" accept="image/*,audio/*,.pdf,.txt,.md" hidden>
+<input type="file" id="cameraInput" accept="image/*" capture="environment" hidden>
+<input type="file" id="photoInput" accept="image/*" hidden>
+<input type="file" id="pageImageInput" accept="image/*" hidden>
+
+<!-- OCR / handwriting-to-text popup -->
+<div id="ocrModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-ocr></div>
+  <div class="modal-card ocr-card" role="dialog" aria-modal="true" aria-labelledby="ocrTitle">
+    <h2 id="ocrTitle">Handwriting → Text</h2>
+    <div class="ocr-controls">
+      <label>Language
+        <select id="ocrLangSelect">
+          <option value="eng" selected>English</option>
+          <option value="hin">Hindi (हिंदी)</option>
+          <option value="eng+hin">English + Hindi</option>
+        </select>
+      </label>
+      <button id="ocrRunBtn" class="btn-primary">Recognize</button>
+    </div>
+    <div class="update-progress" id="ocrProgressWrap" hidden><i id="ocrProgressBar"></i></div>
+    <p class="ocr-status" id="ocrStatus">Selected handwriting will be read here. First run downloads the language model (needs internet).</p>
+    <textarea id="ocrResult" rows="7" placeholder="Recognized text will appear here — you can edit it before inserting."></textarea>
+    <div class="modal-actions">
+      <button id="ocrCloseBtn" class="btn-ghost">Close</button>
+      <button id="ocrCopyBtn" class="btn-ghost">Copy</button>
+      <button id="ocrInsertBtn" class="btn-primary" disabled>Insert as text</button>
+    </div>
+  </div>
+</div>
+
+<!-- Update available popup -->
+<div id="updateModal" class="modal" hidden>
+  <div class="modal-backdrop" data-dismiss-update></div>
+  <div class="modal-card update-card" role="dialog" aria-modal="true" aria-labelledby="updateTitle">
+    <div class="update-icon">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg>
+    </div>
+    <h2 id="updateTitle">Update available</h2>
+    <div class="version-badges">
+      <span class="v-badge" id="updateCurrentVersion">v2.0.0</span>
+      <svg class="v-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+      <span class="v-badge new" id="updateNewVersion">v2.1.0</span>
+    </div>
+    <ul class="update-notes" id="updateNotesList"></ul>
+    <p class="update-force-note" id="updateForceNote" hidden>This update is required — please install it to continue.</p>
+    <div class="update-progress" id="updateProgress" hidden><i></i></div>
+    <div class="modal-actions update-actions">
+      <button id="updateLaterBtn" class="btn-ghost">Later</button>
+      <button id="updateNowBtn" class="btn-primary">Update now</button>
+    </div>
+  </div>
+</div>
+
+<!-- What's new popup (shown once after an update) -->
+<div id="whatsNewModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-whatsnew></div>
+  <div class="modal-card update-card" role="dialog" aria-modal="true" aria-labelledby="whatsNewTitle">
+    <div class="update-icon sparkle">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.6L18 9.2l-4.2 1.6L12 15.4l-1.8-4.6L6 9.2l4.2-1.6Z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9Z"/></svg>
+    </div>
+    <h2 id="whatsNewTitle">What&rsquo;s new</h2>
+    <p class="whatsnew-version" id="whatsNewVersion">v2.1.0</p>
+    <ul class="update-notes" id="whatsNewNotes"></ul>
+    <div class="modal-actions">
+      <button id="whatsNewCloseBtn" class="btn-primary">Got it</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+<div id="printArea"><img id="printImg" alt=""></div>
+<script src="app.js"></script>
+</body>
+</html>

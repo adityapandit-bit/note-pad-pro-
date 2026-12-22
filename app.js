@@ -1,0 +1,2748 @@
+/* NotePad Pro — a stylus-first writing notebook.
+   Uses the Pointer Events API: pen pressure, tilt, coalesced samples,
+   palm rejection and pinch gestures. Pure vanilla JS, no build step. */
+'use strict';
+
+const PAGE_W = 1240, PAGE_H = 1754;   // logical page size (A4 ratio)
+const RENDER = 2;                     // canvas supersampling for crisp ink
+const STORE_KEY = 'notepad-pro-v2';
+const OLD_STORE_KEY = 'notepad-pro-v1';
+const $ = s => document.querySelector(s);
+
+const paperCanvas = $('#paperCanvas'), inkCanvas = $('#inkCanvas'), lassoCanvas = $('#lassoCanvas');
+const paperCtx = paperCanvas.getContext('2d'), inkCtx = inkCanvas.getContext('2d'), lassoCtx = lassoCanvas.getContext('2d');
+const pageStack = $('#pageStack'), stage = $('#stage'), stageWrap = $('#stageWrap');
+const cursorRing = $('#cursorRing');
+
+/* ---------------- State ---------------- */
+function uid(){ return Math.random().toString(36).slice(2,9) + Date.now().toString(36); }
+
+function sampleSquiggle(color){
+  const pts = [];
+  for(let x = 132; x <= 820; x += 7){
+    const t = (x - 132) / 688;
+    pts.push({
+      x, y: 382 + Math.sin(t * Math.PI * 5.2) * 26 * (1 - t * 0.35),
+      p: 0.30 + 0.62 * (0.5 + 0.5 * Math.sin(t * Math.PI * 3.4)), tilt: 0
+    });
+  }
+  return { type:'stroke', id:uid(), tool:'pen', color, size:7, points:pts };
+}
+
+function defaultNotebook(){
+  const at = (x,y,text,fontSize,color) => ({ type:'text', id:uid(), x, y, text, fontSize, color, w:600, h:fontSize });
+  return {
+    name: 'My Notebook',
+    current: 0,
+    settings: { tool:'pen', color:'#232946', size:7, palm:true, stylusOnly:false, smooth:true },
+    pages: [
+      { id:uid(), name:'Welcome', paper:'lined', objects:[
+        at(118, 168, 'My Notebook', 92, '#232946'),
+        at(122, 238, 'A notebook for your stylus', 46, '#5b6b8c'),
+        at(122, 312, 'Write below — press harder for a thicker line,', 40, '#3d414c'),
+        at(122, 362, 'lighter for a thin one. Rest your palm freely. ✎', 40, '#3d414c'),
+        sampleSquiggle('#2563eb'),
+        at(122, 540, '…or tap the Text tool up top and type.', 44, '#3d414c'),
+        at(122, 600, 'Pinch to zoom in for neat handwriting.', 44, '#3d414c'),
+        at(122, 660, 'Use the Eraser, change the paper →', 44, '#3d414c'),
+      ]},
+      { id:uid(), name:'Ideas', paper:'grid', objects:[
+        at(70, 150, 'Ideas & sketches', 52, '#232946'),
+      ]},
+    ]
+  };
+}
+
+function defaultSettings(color){
+  return { tool:'pen', color: color || '#f5f5f5', size:7, palm:true, stylusOnly:false, smooth:true };
+}
+function autoTitle(){
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `New note ${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;
+}
+function blankNote(type, opts){
+  opts = opts || {};
+  return {
+    id: uid(),
+    name: opts.name || autoTitle(),
+    type: type || 'handwritten',
+    createdAt: Date.now(), updatedAt: Date.now(),
+    favorite: false, shared: false, deleted: false,
+    folder: opts.folder || null,
+    recordings: [], sources: [],
+    settings: Object.assign(defaultSettings(opts.color), opts.settings || {}),
+    pages: opts.pages || [{ id: uid(), name:'Page 1', paper: opts.paper || 'dark', objects: [] }],
+    current: 0
+  };
+}
+function normalizeNote(n){
+  n.id = n.id || uid();
+  n.type = n.type || 'handwritten';
+  n.createdAt = n.createdAt || Date.now();
+  n.updatedAt = n.updatedAt || n.createdAt;
+  n.favorite = !!n.favorite; n.shared = !!n.shared; n.deleted = !!n.deleted;
+  n.folder = n.folder || null;
+  n.recordings = Array.isArray(n.recordings) ? n.recordings : [];
+  n.sources = Array.isArray(n.sources) ? n.sources : [];
+  n.settings = Object.assign(defaultSettings('#232946'), n.settings);
+  if(!Array.isArray(n.pages) || !n.pages.length)
+    n.pages = [{ id: uid(), name:'Page 1', paper:'dark', objects: [] }];
+  n.current = Math.min(Math.max(0, n.current|0), n.pages.length - 1);
+  return n;
+}
+function loadLibrary(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(raw){
+      const lib = JSON.parse(raw);
+      if(lib && Array.isArray(lib.notes)){
+        lib.notes = lib.notes.filter(n => n && Array.isArray(n.pages)).map(normalizeNote);
+        lib.folders = Array.isArray(lib.folders) ? lib.folders : [];
+        lib.activeId = lib.activeId || (lib.notes[0] && lib.notes[0].id) || null;
+        return lib;
+      }
+    }
+    /* Migrate a v1 single-notebook save, if there is one */
+    const old = localStorage.getItem(OLD_STORE_KEY);
+    if(old){
+      const s = JSON.parse(old);
+      if(s && Array.isArray(s.pages) && s.pages.length){
+        const note = normalizeNote(Object.assign(s, {
+          type:'handwritten', createdAt: Date.now(), updatedAt: Date.now()
+        }));
+        return { notes:[note], activeId: note.id, folders: [] };
+      }
+    }
+  }catch(e){}
+  return { notes: [], activeId: null, folders: [] };
+}
+
+let library = loadLibrary();
+/* `state` is the note currently open in the editor (all editor code uses it) */
+let state = library.notes.find(n => n.id === library.activeId) || library.notes[0] || null;
+const curPage = () => state.pages[state.current];
+
+let quotaWarned = false;
+function persistLibrary(){
+  if(state) state.updatedAt = Date.now();
+  try{
+    localStorage.setItem(STORE_KEY, JSON.stringify(library));
+    return true;
+  }catch(e){
+    if(!quotaWarned){
+      quotaWarned = true;
+      toast('Browser storage is full — this note may be too large to save here. Export it as PNG to keep it safe.');
+    }
+    return false;
+  }
+}
+function setSaveStatus(saving){
+  const el = $('#saveStatus'); if(!el) return;
+  el.classList.toggle('saving', saving);
+  const t = $('#saveStatusText'); if(t) t.textContent = saving ? 'Saving…' : 'Saved';
+}
+let saveTimer = null;
+function scheduleSave(){
+  if(!state) return;
+  setSaveStatus(true);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(()=>{ persistLibrary(); setSaveStatus(false); }, 250);
+}
+function flushSave(){
+  clearTimeout(saveTimer);
+  if(persistLibrary()) setSaveStatus(false);
+}
+window.addEventListener('beforeunload', ()=>{ persistLibrary(); });
+
+/* ---------------- Viewport (zoom / pan) ---------------- */
+const view = { scale: 1, tx: 0, ty: 0 };
+function applyViewport(){
+  pageStack.style.transform = `translate(${view.tx}px,${view.ty}px) scale(${view.scale})`;
+  $('#zoomLabel').textContent = Math.round(view.scale * 100) + '%';
+}
+function fitPage(){
+  const r = stage.getBoundingClientRect();
+  const pad = 30;
+  view.scale = Math.max(0.05, Math.min((r.width - pad*2) / PAGE_W, (r.height - pad*2) / PAGE_H));
+  view.tx = (r.width  - PAGE_W * view.scale) / 2;
+  view.ty = (r.height - PAGE_H * view.scale) / 2;
+  applyViewport();
+}
+function screenToPage(clientX, clientY){
+  const r = stage.getBoundingClientRect();
+  return { x: ((clientX - r.left) - view.tx) / view.scale,
+           y: ((clientY - r.top)  - view.ty) / view.scale };
+}
+function zoomAt(clientX, clientY, factor){
+  const old = view.scale;
+  const next = Math.min(5, Math.max(0.08, old * factor));
+  const applied = next / old;
+  const p = screenToPage(clientX, clientY);          // page point under cursor (old view)
+  const r = stage.getBoundingClientRect();
+  view.tx = (clientX - r.left) - p.x * next;
+  view.ty = (clientY - r.top)  - p.y * next;
+  view.scale = next;
+  applyViewport();
+  return applied;
+}
+
+/* ---------------- Drawing: paper & ink ---------------- */
+function drawPaper(ctx, paper){
+  ctx.save();
+  ctx.clearRect(0, 0, PAGE_W, PAGE_H);
+  const dark = paper === 'dark';
+  ctx.fillStyle = dark ? '#26282f' : '#fffdf4';
+  ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+
+  const line = dark ? 'rgba(255,255,255,0.10)' : 'rgba(90,110,160,0.30)';
+  ctx.lineWidth = 2;
+
+  if(paper === 'lined' || paper === 'grid'){
+    ctx.strokeStyle = line; ctx.beginPath();
+    const step = paper === 'lined' ? 64 : 44;
+    for(let y = step; y < PAGE_H; y += step){ ctx.moveTo(0, y); ctx.lineTo(PAGE_W, y); }
+    if(paper === 'grid')
+      for(let x = step; x < PAGE_W; x += step){ ctx.moveTo(x, 0); ctx.lineTo(x, PAGE_H); }
+    ctx.stroke();
+  }
+  if(paper === 'lined'){
+    ctx.strokeStyle = dark ? 'rgba(255,140,140,0.35)' : 'rgba(224,102,102,0.45)';
+    ctx.beginPath(); ctx.moveTo(98, 0); ctx.lineTo(98, PAGE_H); ctx.stroke();
+  }
+  if(paper === 'dots'){
+    ctx.fillStyle = dark ? 'rgba(255,255,255,0.22)' : 'rgba(100,115,145,0.40)';
+    ctx.beginPath();
+    for(let y = 22; y < PAGE_H; y += 44)
+      for(let x = 22; x < PAGE_W; x += 44){ ctx.moveTo(x + 3, y); ctx.arc(x, y, 3, 0, 6.2832); }
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function widthAt(stroke, pressure, tilt){
+  const p = (pressure && pressure > 0) ? pressure : 0.5;
+  const tiltDeg = Math.sqrt((tilt?.x||0)**2 + (tilt?.y||0)**2);
+  const tiltF = 1 + (tiltDeg / 60) * 0.30;               // tilting a brush widens it
+  switch(stroke.tool){
+    case 'pencil': return Math.max(1.1, stroke.size * 0.55 * (0.55 + p * 0.95));
+    case 'marker': return stroke.size * 3.4 * (0.85 + p * 0.30);
+    case 'eraser': return stroke.size * 3.4;
+    default:       return Math.max(1.1, stroke.size * (0.32 + p * 1.45) * tiltF); // pen
+  }
+}
+
+function strokeStyle(ctx, s){
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if(s.tool === 'eraser'){
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.strokeStyle = 'rgba(0,0,0,1)'; ctx.fillStyle = 'rgba(0,0,0,1)'; ctx.globalAlpha = 1;
+  } else {
+    ctx.globalCompositeOperation = s.tool === 'marker' ? 'multiply' : 'source-over';
+    ctx.strokeStyle = s.color; ctx.fillStyle = s.color;
+    ctx.globalAlpha = s.tool === 'marker' ? 0.30 : s.tool === 'pencil' ? 0.72 : 1;
+  }
+}
+
+function drawSegment(ctx, s, a, b){
+  strokeStyle(ctx, s);
+  ctx.lineWidth = widthAt(s, ((a.p||0) + (b.p||0)) / 2, { x:(a.tiltX||0), y:(a.tiltY||0) });
+  ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+}
+
+function drawStroke(ctx, s){
+  const pts = s.points;
+  if(!pts.length) return;
+  ctx.save();
+  if(pts.length === 1){
+    strokeStyle(ctx, s);
+    ctx.beginPath();
+    ctx.arc(pts[0].x, pts[0].y, widthAt(s, pts[0].p, pts[0]) / 2, 0, 6.2832);
+    ctx.fill();
+  } else {
+    for(let i = 1; i < pts.length; i++) drawSegment(ctx, s, pts[i-1], pts[i]);
+  }
+  ctx.restore();
+}
+
+function textFont(o){
+  return `600 ${o.fontSize}px ${o.fontFamily || 'Caveat, "Comic Sans MS", cursive'}`;
+}
+function drawText(ctx, o){
+  ctx.save();
+  ctx.fillStyle = o.color;
+  ctx.font = textFont(o);
+  ctx.textBaseline = 'alphabetic';
+  const lh = o.fontSize * 1.18;
+  o.text.split('\n').forEach((ln, i)=> ctx.fillText(ln, o.x, o.y + i * lh));
+  ctx.restore();
+}
+
+const imageCache = new Map();
+function getImage(src, onload){
+  let img = imageCache.get(src);
+  if(!img){
+    img = new Image();
+    img.onload = ()=>{ redrawInk(); renderPageListSoon(); if(onload) onload(img); };
+    img.src = src;
+    imageCache.set(src, img);
+  }
+  return img;
+}
+function drawImageObject(ctx, o){
+  const img = getImage(o.src);
+  if(img.complete && img.naturalWidth) ctx.drawImage(img, o.x, o.y, o.w, o.h);
+}
+
+function drawObjects(ctx, page){
+  for(const o of page.objects){
+    if(o.type === 'stroke') drawStroke(ctx, o);
+    else if(o.type === 'text') drawText(ctx, o);
+    else if(o.type === 'image') drawImageObject(ctx, o);
+  }
+}
+
+function sizedCanvas(w, h){
+  const c = document.createElement('canvas'); c.width = w; c.height = h; return c;
+}
+/* Composite a full page (paper + ink) onto a fresh canvas — used for
+   thumbnails and PNG/PDF export, where eraser strokes must only punch
+   through the ink layer, never the paper. */
+function renderPageCanvas(page, outW, outH){
+  const k = outW / PAGE_W, kh = outH / PAGE_H;
+  const paperC = sizedCanvas(outW, outH), inkC = sizedCanvas(outW, outH);
+  const p = paperC.getContext('2d'); p.scale(k, kh); drawPaper(p, page.paper);
+  const i = inkC.getContext('2d'); i.scale(k, kh); drawObjects(i, page);
+  const out = sizedCanvas(outW, outH), c = out.getContext('2d');
+  c.drawImage(paperC, 0, 0); c.drawImage(inkC, 0, 0);
+  return out;
+}
+
+function redrawPaper(){
+  paperCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
+  drawPaper(paperCtx, curPage().paper);
+}
+function redrawInk(){
+  if(!state) return;
+  inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
+  inkCtx.clearRect(0, 0, PAGE_W, PAGE_H);
+  drawObjects(inkCtx, curPage());
+}
+
+/* ---------------- History ---------------- */
+let undoStack = [], redoStack = [];
+function findPage(id){ return state.pages.find(p => p.id === id); }
+
+function pushHistory(action){
+  undoStack.push(action);
+  if(undoStack.length > 200) undoStack.shift();
+  redoStack = [];
+  syncHistoryButtons();
+}
+function syncHistoryButtons(){
+  $('#undoBtn').disabled = !undoStack.length;
+  $('#redoBtn').disabled = !redoStack.length;
+}
+function removeObject(pageId, obj){
+  const pg = findPage(pageId); if(!pg) return;
+  const i = pg.objects.indexOf(obj);
+  if(i > -1) pg.objects.splice(i, 1);
+}
+function applyAction(a, forward){
+  const pg = findPage(a.pageId); if(!pg) return;
+  if(a.kind === 'add'){
+    if(forward){ pg.objects.splice(Math.min(a.index, pg.objects.length), 0, a.obj); }
+    else removeObject(a.pageId, a.obj);
+  } else if(a.kind === 'addMany'){
+    if(forward) a.items.slice().sort((x,y) => x.index - y.index)
+      .forEach(it => pg.objects.splice(Math.min(it.index, pg.objects.length), 0, it.obj));
+    else a.items.forEach(it => removeObject(a.pageId, it.obj));
+  } else if(a.kind === 'remove'){
+    if(forward) a.items.forEach(it => removeObject(a.pageId, it.obj));
+    else a.items.slice().sort((x,y) => x.index - y.index)
+      .forEach(it => pg.objects.splice(Math.min(it.index, pg.objects.length), 0, it.obj));
+  } else if(a.kind === 'replace'){
+    restoreObjectsInto(pg, forward ? a.after : a.before);
+  } else if(a.kind === 'clear'){
+    pg.objects = forward ? [] : a.prev.slice();
+  } else if(a.kind === 'text-edit'){
+    a.obj.text = forward ? a.after : a.before;
+  }
+  measureText(a.obj);
+}
+function restoreObjectsInto(pg, copies){
+  for(const cp of copies || []){
+    const t = pg.objects.find(o => o.id === cp.id);
+    if(!t) continue;
+    Object.keys(t).forEach(k => delete t[k]);
+    Object.assign(t, JSON.parse(JSON.stringify(cp)));
+  }
+}
+function undo(){
+  const a = undoStack.pop(); if(!a) return;
+  applyAction(a, false); redoStack.push(a);
+  afterHistoryChange();
+}
+function redo(){
+  const a = redoStack.pop(); if(!a) return;
+  applyAction(a, true); undoStack.push(a);
+  afterHistoryChange();
+}
+function afterHistoryChange(){
+  clearSelection();
+  redrawInk(); syncHistoryButtons(); scheduleSave(); renderPageListSoon();
+}
+
+/* ---------------- Toast & HUD ---------------- */
+let toastTimer = null;
+function toast(msg){
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=> el.classList.remove('show'), 2400);
+}
+
+const hudText = $('#hudText'), hudDot = $('#hudDot'), pressureFill = $('#pressureFill');
+let hudTimer = null;
+function updateHud(e){
+  const isPen = e.pointerType === 'pen';
+  hudDot.classList.toggle('live', isPen);
+  const pct = Math.round((e.pressure || 0) * 100);
+  pressureFill.style.width = pct + '%';
+  if(isPen){
+    const tilt = Math.round(Math.sqrt((e.tiltX||0)**2 + (e.tiltY||0)**2));
+    hudText.textContent = e.pressure > 0
+      ? `Stylus writing · pressure ${pct}%${tilt ? ' · tilt ' + tilt + '°' : ''}`
+      : 'Stylus hovering — touch down to write';
+  } else if(e.pointerType === 'touch'){
+    hudText.textContent = 'Finger / touch input';
+    pressureFill.style.width = '0%';
+  } else {
+    hudText.textContent = 'Mouse — draw, or hold Space to pan';
+    pressureFill.style.width = (e.buttons ? '50%' : '0%');
+  }
+  clearTimeout(hudTimer);
+  hudTimer = setTimeout(()=>{
+    hudDot.classList.remove('live');
+    hudText.textContent = 'Stylus ready — start writing anywhere on the page';
+    pressureFill.style.width = '0%';
+  }, 3500);
+}
+
+/* ---------------- Pointer handling (the heart of stylus support) ---------------- */
+const pointers = new Map();       // pointerId -> {x, y, type} in client coords
+let activeStroke = null;          // stroke being written
+let activeStrokePointer = null;
+let activeStrokeType = null;      // pointerType that started the stroke
+let activePenId = null;
+let lastStylusAt = 0;
+let panning = null;               // {id, startX, startY, tx, ty}
+let pinch = null;                 // {dist, cx, cy}
+let spaceDown = false;
+
+function pointFromEvent(e){
+  const pos = screenToPage(e.clientX, e.clientY);
+  return {
+    x: Math.min(PAGE_W, Math.max(0, pos.x)),
+    y: Math.min(PAGE_H, Math.max(0, pos.y)),
+    p: e.pressure || 0, tiltX: e.tiltX || 0, tiltY: e.tiltY || 0
+  };
+}
+
+function makeStroke(e, toolOverride){
+  const s = state.settings;
+  const stroke = {
+    type:'stroke', id:uid(), tool: toolOverride || s.tool,
+    color: s.color, size: s.size,
+    points: [pointFromEvent(e)]
+  };
+  /* Audio sync: stamp strokes written while a recording is running with
+     their offset (ms) from the recording start, linked by recId. */
+  if(syncSession && state && syncSession.noteId === state.id &&
+     (!syncSession.endedAt || Date.now() <= syncSession.endedAt)){
+    stroke.t = Math.max(0, Date.now() - syncSession.startedAt);
+    stroke.recId = syncSession.recId;
+  }
+  return stroke;
+}
+
+function drawLiveSegment(a, b){
+  inkCtx.save();
+  inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
+  drawSegment(inkCtx, activeStroke, a, b);
+  inkCtx.restore();
+}
+
+function finishStroke(){
+  const s = activeStroke; activeStroke = null; activeStrokePointer = null; activeStrokeType = null;
+  if(!s) return;
+  s._at = Date.now();
+  if(s.points.length > 2 && state.settings.smooth) smoothPoints(s.points);
+  const page = curPage();
+  pushHistory({ kind:'add', pageId: page.id, obj: s, index: page.objects.length - 1 });
+  redrawInk();           // normalize live segments into the replayed stroke
+  scheduleSave(); renderPageListSoon();
+}
+
+function cancelStroke(){
+  if(!activeStroke) return;
+  removeObject(curPage().id, activeStroke);
+  activeStroke = null; activeStrokePointer = null; activeStrokeType = null;
+  redrawInk();
+}
+
+/* Gentle midpoint smoothing, applied once when the pen lifts. */
+function smoothPoints(pts){
+  const out = pts.slice();
+  for(let i = 1; i < pts.length - 1; i++){
+    out[i] = {
+      x: (pts[i-1].x + 2*pts[i].x + pts[i+1].x) / 4,
+      y: (pts[i-1].y + 2*pts[i].y + pts[i+1].y) / 4,
+      p: pts[i].p, tiltX: pts[i].tiltX, tiltY: pts[i].tiltY
+    };
+  }
+  for(let i = 0; i < out.length; i++) pts[i] = out[i];
+}
+
+function moveCursorRing(e){
+  const tool = activeStroke ? activeStroke.tool : state.settings.tool;
+  if(tool === 'pan' || tool === 'text' || tool === 'lasso' || e.pointerType === 'touch'){ cursorRing.hidden = true; return; }
+  const pos = screenToPage(e.clientX, e.clientY);
+  if(pos.x < 0 || pos.y < 0 || pos.x > PAGE_W || pos.y > PAGE_H){ cursorRing.hidden = true; return; }
+  const fake = { tool, size: state.settings.size };
+  const d = Math.max(3, widthAt(fake, e.pressure || 0.5, e));
+  cursorRing.hidden = false;
+  cursorRing.classList.toggle('eraser', tool === 'eraser');
+  cursorRing.style.left = pos.x + 'px';
+  cursorRing.style.top = pos.y + 'px';
+  cursorRing.style.width = d + 'px';
+  cursorRing.style.height = d + 'px';
+  cursorRing.style.borderColor = tool === 'eraser' ? '' : state.settings.color;
+}
+
+inkCanvas.addEventListener('pointerdown', e => {
+  if(e.cancelable) e.preventDefault();
+  try{ inkCanvas.setPointerCapture(e.pointerId); }catch(err){}
+
+  if(e.pointerType === 'pen'){ activePenId = e.pointerId; lastStylusAt = Date.now(); }
+  updateHud(e);
+
+  /* A second pointer arriving mid-stroke:
+       - pen writing + palm rejection on  → ignore it completely (resting palm)
+       - pen writing + palm rejection off → allow it to become a pinch gesture
+       - touch/mouse writing + 2nd finger → cancel the stroke, start pinch
+       - touch writing + stylus arriving  → stylus takes over from the finger */
+  if(activeStroke && e.pointerId !== activeStrokePointer){
+    const penWriting = activeStrokeType === 'pen';
+    if(penWriting && state.settings.palm) return;
+    if(!penWriting && e.pointerType === 'pen'){
+      cancelStroke();
+      pointers.clear();
+    } else if(e.pointerType === 'touch'){
+      pointers.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
+      if(pointers.size >= 2){
+        cancelStroke();
+        const [a, b] = [...pointers.values()];
+        pinch = { dist: Math.hypot(a.x-b.x, a.y-b.y), cx:(a.x+b.x)/2, cy:(a.y+b.y)/2 };
+        panning = null;
+      }
+      return;
+    } else {
+      return;
+    }
+  }
+  pointers.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
+
+  /* Two pointers → pinch zoom / pan */
+  if(pointers.size === 2){
+    cancelLassoDrag();
+    const [a, b] = [...pointers.values()];
+    pinch = { dist: Math.hypot(a.x-b.x, a.y-b.y), cx:(a.x+b.x)/2, cy:(a.y+b.y)/2 };
+    panning = null;
+    return;
+  }
+
+  const tool = state.settings.tool;
+  const wantPan =
+    tool === 'pan' || spaceDown ||
+    (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) ||
+    (state.settings.stylusOnly && e.pointerType !== 'pen' && tool !== 'text' && tool !== 'lasso');
+
+  if(wantPan){
+    panning = { id:e.pointerId, startX:e.clientX, startY:e.clientY, tx:view.tx, ty:view.ty };
+    stage.classList.add('panning');
+    return;
+  }
+  if(e.pointerType === 'mouse' && e.button !== 0) return;
+
+  if(tool === 'lasso'){
+    handleLassoDown(e);
+    return;
+  }
+  if(tool === 'text'){
+    handleTextTap(pointFromEvent(e));
+    return;
+  }
+
+  /* Start a new ink stroke. A stylus's eraser end (button 5) erases
+     no matter which tool is selected — flip the pen and rub out ink. */
+  const strokeTool = (e.pointerType === 'pen' && e.button === 5) ? 'eraser' : tool;
+  activeStroke = makeStroke(e, strokeTool);
+  activeStrokePointer = e.pointerId;
+  activeStrokeType = e.pointerType;
+  curPage().objects.push(activeStroke);
+  inkCtx.save();
+  inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
+  drawStroke(inkCtx, activeStroke);      // immediate dot feedback
+  inkCtx.restore();
+  moveCursorRing(e);
+});
+
+inkCanvas.addEventListener('pointermove', e => {
+  if(e.pointerType === 'pen'){ lastStylusAt = Date.now(); updateHud(e); }
+  if(pointers.has(e.pointerId)) pointers.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
+  moveCursorRing(e);
+
+  if(pinch && pointers.size >= 2){
+    const [a, b] = [...pointers.values()];
+    const dist = Math.hypot(a.x-b.x, a.y-b.y), cx = (a.x+b.x)/2, cy = (a.y+b.y)/2;
+    if(pinch.dist > 0) zoomAt(cx, cy, dist / pinch.dist);
+    view.tx += cx - pinch.cx; view.ty += cy - pinch.cy;
+    applyViewport();
+    pinch = { dist, cx, cy };
+    return;
+  }
+
+  if(activeStroke && e.pointerId === activeStrokePointer){
+    /* getCoalescedEvents gives every hardware sample from the stylus —
+       this is what makes pen lines smooth at high report rates. */
+    const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    const pts = activeStroke.points;
+    for(const ev of events){
+      const pt = pointFromEvent(ev);
+      const last = pts[pts.length - 1];
+      if(Math.hypot(pt.x - last.x, pt.y - last.y) > 0.9){
+        pts.push(pt);
+        drawLiveSegment(last, pt);
+      }
+    }
+    return;
+  }
+
+  if(lassoActive && e.pointerId === lassoActive.pointerId){
+    handleLassoMove(e);
+    return;
+  }
+
+  if(panning && e.pointerId === panning.id){
+    view.tx = panning.tx + (e.clientX - panning.startX);
+    view.ty = panning.ty + (e.clientY - panning.startY);
+    applyViewport();
+  }
+});
+
+function endPointer(e){
+  if(e.pointerType === 'pen' && activePenId === e.pointerId) activePenId = null;
+  pointers.delete(e.pointerId);
+  if(pointers.size < 2) pinch = null;
+  if(panning && e.pointerId === panning.id){ panning = null; stage.classList.remove('panning'); }
+  if(lassoActive && e.pointerId === lassoActive.pointerId) finishLassoDrag();
+  if(activeStroke && e.pointerId === activeStrokePointer) finishStroke();
+}
+inkCanvas.addEventListener('pointerup', endPointer);
+inkCanvas.addEventListener('pointercancel', endPointer);
+inkCanvas.addEventListener('pointerleave', e => {
+  cursorRing.hidden = true;
+  if(e.pointerType === 'pen') updateHud(e);
+});
+inkCanvas.addEventListener('contextmenu', e => e.preventDefault());
+
+/* Wheel: Ctrl / trackpad-pinch zooms at the cursor, plain wheel pans */
+stage.addEventListener('wheel', e => {
+  e.preventDefault();
+  if(e.ctrlKey || e.metaKey){
+    zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.01));
+  } else {
+    view.tx -= e.deltaX; view.ty -= e.deltaY;
+    applyViewport();
+  }
+}, { passive:false });
+
+stage.addEventListener('dblclick', e => {
+  /* A double-tap with a writing tool leaves two tiny tap-dots behind —
+     sweep those up so zooming with the stylus doesn't litter the page. */
+  const objs = curPage().objects;
+  let removed = false;
+  while(objs.length){
+    const last = objs[objs.length - 1];
+    if(last.type === 'stroke' && last.points.length <= 3 && Date.now() - (last._at || 0) < 700){
+      objs.pop();
+      for(let i = undoStack.length - 1; i >= 0; i--)
+        if(undoStack[i].obj === last) undoStack.splice(i, 1);
+      removed = true;
+    } else break;
+  }
+  if(removed){ redrawInk(); syncHistoryButtons(); scheduleSave(); renderPageListSoon(); }
+  zoomAt(e.clientX, e.clientY, view.scale > 1.4 ? 0.9 / view.scale : 1.7);
+});
+
+/* ---------------- Typed text tool ---------------- */
+let editingEl = null, editingObj = null, editingBefore = null;
+
+function measureText(o){
+  if(!o || o.type !== 'text') return;
+  inkCtx.save();
+  inkCtx.font = textFont(o);
+  const lines = o.text.split('\n');
+  o.w = Math.max(40, ...lines.map(l => inkCtx.measureText(l).width));
+  o.h = o.fontSize * 1.18 * lines.length;
+  inkCtx.restore();
+}
+
+function handleTextTap(pos){
+  /* Commit any open editor first — its blur event fires after this
+     pointerdown, so without this the tap would cancel the text. */
+  if(editingEl) closeTextEditor(false);
+  const page = curPage();
+  for(let i = page.objects.length - 1; i >= 0; i--){
+    const o = page.objects[i];
+    if(o.type !== 'text') continue;
+    measureText(o);
+    if(pos.x >= o.x - 12 && pos.x <= o.x + o.w + 12 && pos.y >= o.y - o.fontSize - 12 && pos.y <= o.y + o.h + 12){
+      openTextEditor(o, false);
+      return;
+    }
+  }
+  const o = {
+    type:'text', id:uid(),
+    x: Math.min(PAGE_W - 320, Math.max(10, pos.x)),
+    y: Math.min(PAGE_H - 60, Math.max(50, pos.y)),
+    text:'', fontSize:44, color: state.settings.color, w:420, h:52
+  };
+  page.objects.push(o);
+  openTextEditor(o, true);
+}
+
+function openTextEditor(obj, isNew){
+  if(editingEl) closeTextEditor(false);
+  editingObj = obj; editingBefore = obj.text;
+  const ta = document.createElement('textarea');
+  ta.className = 'text-editor';
+  ta.value = obj.text;
+  ta.placeholder = 'Type here… (Esc to cancel)';
+  ta.rows = 3;
+  ta.style.left = obj.x + 'px';
+  ta.style.top = (obj.y - obj.fontSize) + 'px';
+  ta.style.width = Math.max(340, obj.w + 30) + 'px';
+  ta.style.fontSize = obj.fontSize + 'px';
+  ta.style.fontFamily = obj.fontFamily || '"Caveat","Comic Sans MS",cursive';
+  ta.style.color = obj.color;
+  const m = /^#([0-9a-f]{6})$/i.exec(obj.color || '');
+  if(m){
+    const v = parseInt(m[1], 16);
+    const lum = 0.299*(v>>16) + 0.587*((v>>8)&255) + 0.114*(v&255);
+    ta.style.background = lum < 140 ? 'rgba(255,252,230,.95)' : 'rgba(20,21,26,.9)';
+  }
+  ta.setAttribute('aria-label', 'Edit text');
+  pageStack.appendChild(ta);
+  editingEl = ta;
+  ta.focus(); ta.select();
+  ta.addEventListener('blur', ()=> { if(editingEl === ta) closeTextEditor(false); });
+  ta.addEventListener('keydown', ev => {
+    if(ev.key === 'Escape'){ ev.preventDefault(); closeTextEditor(true); }
+    ev.stopPropagation();
+  });
+  ta.addEventListener('pointerdown', ev => ev.stopPropagation());
+  ta.dataset.isNew = isNew ? '1' : '';
+}
+
+function closeTextEditor(cancel){
+  const ta = editingEl, obj = editingObj;
+  if(!ta || !obj){ editingEl = editingObj = null; return; }
+  editingEl = null; editingObj = null;
+  ta.remove();
+  const page = curPage();
+  if(cancel){
+    obj.text = editingBefore || '';
+    if(!obj.text.trim()) removeObject(page.id, obj);
+  } else {
+    const newText = ta.value;
+    const isNew = ta.dataset.isNew === '1';
+    if(!newText.trim()){
+      removeObject(page.id, obj);
+    } else if(newText !== editingBefore){
+      obj.text = newText;
+      measureText(obj);
+      if(isNew) pushHistory({ kind:'add', pageId:page.id, obj, index: page.objects.indexOf(obj) });
+      else pushHistory({ kind:'text-edit', pageId:page.id, obj, before: editingBefore, after: newText });
+    }
+  }
+  editingBefore = null;
+  redrawInk(); scheduleSave(); renderPageListSoon();
+}
+
+/* ---------------- Pages UI ---------------- */
+const pageList = $('#pageList');
+let thumbTimer = null;
+function renderPageListSoon(){
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(renderPageList, 350);
+}
+
+function renderPageList(){
+  if(!state) return;
+  pageList.innerHTML = '';
+  state.pages.forEach((page, idx) => {
+    const card = document.createElement('div');
+    card.className = 'page-card' + (idx === state.current ? ' active' : '');
+    card.setAttribute('role','button');
+    card.setAttribute('tabindex','0');
+    card.setAttribute('aria-label', `Open page ${idx+1}: ${page.name}`);
+
+    const thumb = renderPageCanvas(page, 84, 119);   // 2× the displayed 42×59 CSS size
+
+    const meta = document.createElement('div');
+    meta.className = 'page-meta';
+    meta.innerHTML = `<div class="p-name"></div><div class="p-sub">Page ${idx+1} · ${page.paper}</div>`;
+    meta.querySelector('.p-name').textContent = page.name;
+
+    const actions = document.createElement('div');
+    actions.className = 'page-actions';
+    const dupBtn = document.createElement('button');
+    dupBtn.title = 'Duplicate page';
+    dupBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    const delBtn = document.createElement('button');
+    delBtn.className = 'del';
+    delBtn.title = 'Delete page';
+    delBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+    actions.append(dupBtn, delBtn);
+
+    card.append(thumb, meta, actions);
+
+    const open = () => { if(idx !== state.current) switchPage(idx); };
+    card.addEventListener('click', open);
+    card.addEventListener('keydown', e => { if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); open(); }});
+
+    /* Inline rename — dblclick the name (no blocking dialogs) */
+    const nameEl = meta.querySelector('.p-name');
+    nameEl.addEventListener('dblclick', e => {
+      e.stopPropagation();
+      if(meta.querySelector('.p-rename')) return;
+      const input = document.createElement('input');
+      input.className = 'p-rename';
+      input.value = page.name;
+      input.setAttribute('aria-label', 'Page name');
+      nameEl.replaceWith(input);
+      input.focus(); input.select();
+      let done = false;
+      const commit = save => {
+        if(done) return; done = true;
+        if(save && input.value.trim()){ page.name = input.value.trim(); scheduleSave(); }
+        renderPageList();
+      };
+      input.addEventListener('blur', ()=> commit(true));
+      input.addEventListener('keydown', ev => {
+        if(ev.key === 'Enter') commit(true);
+        else if(ev.key === 'Escape') commit(false);
+        ev.stopPropagation();
+      });
+      input.addEventListener('click', ev => ev.stopPropagation());
+    });
+
+    dupBtn.addEventListener('click', e => { e.stopPropagation(); duplicatePage(idx); });
+
+    /* Two-tap delete: first tap arms the button, second tap deletes */
+    let delArmed = false, delTimer = null;
+    delBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      if(state.pages.length === 1){ toast('A notebook needs at least one page'); return; }
+      if(!delArmed){
+        delArmed = true;
+        delBtn.classList.add('armed');
+        delBtn.title = 'Tap again to delete this page';
+        toast(`Tap the bin again to delete "${page.name}"`);
+        delTimer = setTimeout(()=>{ delArmed = false; delBtn.classList.remove('armed'); }, 3000);
+      } else {
+        clearTimeout(delTimer);
+        deletePage(idx);
+      }
+    });
+    pageList.appendChild(card);
+  });
+  syncPaperButtons();
+  $('#pageNavLabel').textContent = `Page ${state.current+1} / ${state.pages.length}`;
+}
+
+function switchPage(idx){
+  if(editingEl) closeTextEditor(false);
+  clearSelection();
+  state.current = idx;
+  undoStack = []; redoStack = []; syncHistoryButtons();
+  redrawPaper(); redrawInk(); renderPageList();
+  scheduleSave();
+}
+function addPage(afterIdx){
+  const src = state.pages[afterIdx ?? state.current];
+  const page = { id:uid(), name:`Page ${state.pages.length + 1}`, paper: src ? src.paper : 'lined', objects: [] };
+  state.pages.splice((afterIdx ?? state.current) + 1, 0, page);
+  switchPage((afterIdx ?? state.current) + 1);
+  toast('New page added');
+}
+function duplicatePage(idx){
+  const cp = JSON.parse(JSON.stringify(state.pages[idx]));
+  cp.id = uid(); cp.name = cp.name + ' copy';
+  cp.objects.forEach(o => o.id = uid());
+  state.pages.splice(idx + 1, 0, cp);
+  switchPage(idx + 1);
+  toast('Page duplicated');
+}
+function deletePage(idx){
+  state.pages.splice(idx, 1);
+  if(state.current >= state.pages.length) state.current = state.pages.length - 1;
+  switchPage(state.current);
+  toast('Page deleted');
+}
+
+/* ---------------- Toolbar / settings wiring ---------------- */
+const toolBtns = [...document.querySelectorAll('.tool-btn')];
+function setTool(tool){
+  if(!state) return;
+  state.settings.tool = tool;
+  toolBtns.forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
+  stage.dataset.tool = tool;
+  if(tool !== 'pan' && tool !== 'text') cursorRing.hidden = false;
+  else cursorRing.hidden = true;
+  scheduleSave();
+}
+toolBtns.forEach(b => b.addEventListener('click', ()=> setTool(b.dataset.tool)));
+
+const swatches = [...document.querySelectorAll('.swatch[data-color]')];
+function setColor(color){
+  if(!state) return;
+  state.settings.color = color;
+  swatches.forEach(s => s.classList.toggle('active', s.dataset.color.toLowerCase() === color.toLowerCase()));
+  $('#customColor').value = color;
+  const prev = $('#colorPreview'); if(prev) prev.style.background = color;
+  $('#customColorWrap').classList.toggle('active', !swatches.some(s => s.dataset.color.toLowerCase() === color.toLowerCase()));
+  scheduleSave();
+}
+swatches.forEach(s => s.addEventListener('click', ()=> setColor(s.dataset.color)));
+$('#customColor').addEventListener('input', e => setColor(e.target.value));
+
+const sizeRange = $('#sizeRange');
+function setSize(v){
+  if(!state) return;
+  v = Math.min(30, Math.max(1, Math.round(v)));
+  state.settings.size = v;
+  sizeRange.value = v;
+  $('#sizeVal').textContent = v;
+  const d = Math.min(32, Math.max(3, v * 1.25));
+  const dot = $('#sizeDot'); dot.style.width = d+'px'; dot.style.height = d+'px';
+  scheduleSave();
+}
+sizeRange.addEventListener('input', e => setSize(+e.target.value));
+document.querySelectorAll('.size-presets button').forEach(b =>
+  b.addEventListener('click', ()=> setSize(+b.dataset.size)));
+
+function syncPaperButtons(){
+  if(!state) return;
+  document.querySelectorAll('#paperGrid button').forEach(b =>
+    b.classList.toggle('active', b.dataset.paper === curPage().paper));
+}
+document.querySelectorAll('#paperGrid button').forEach(b =>
+  b.addEventListener('click', ()=>{
+    curPage().paper = b.dataset.paper;
+    redrawPaper(); renderPageListSoon(); scheduleSave();
+  }));
+
+$('#palmToggle').addEventListener('change', e => { state.settings.palm = e.target.checked; scheduleSave(); });
+$('#stylusOnlyToggle').addEventListener('change', e => { state.settings.stylusOnly = e.target.checked; scheduleSave(); toast(e.target.checked ? 'Stylus only: finger drags now pan the page' : 'Finger drawing enabled'); });
+$('#smoothToggle').addEventListener('change', e => { state.settings.smooth = e.target.checked; scheduleSave(); });
+
+/* ---------------- Header actions ---------------- */
+$('#notebookTitle').addEventListener('input', e => {
+  if(!state) return;
+  state.name = e.target.value;
+  document.title = `${state.name || 'Notebook'} — NotePad Pro`;
+  scheduleSave();
+});
+$('#notebookTitle').addEventListener('change', ()=> updateNoteTimestamp());
+$('#undoBtn').addEventListener('click', undo);
+$('#redoBtn').addEventListener('click', redo);
+$('#addPageBtn').addEventListener('click', ()=> addPage());
+$('#addPageBottom').addEventListener('click', ()=> addPage());
+$('#prevPage').addEventListener('click', ()=> { if(state.current > 0) switchPage(state.current - 1); });
+$('#nextPage').addEventListener('click', ()=> { if(state.current < state.pages.length - 1) switchPage(state.current + 1); });
+
+$('#exportBtn').addEventListener('click', ()=>{
+  const canvas = renderPageCanvas(curPage(), PAGE_W * 2, PAGE_H * 2);
+  const a = document.createElement('a');
+  const safe = (state.name || 'notebook').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase();
+  a.download = `${safe || 'notebook'}-page-${state.current + 1}.png`;
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+  toast('Page downloaded as PNG');
+});
+
+$('#printBtn').addEventListener('click', ()=>{
+  const canvas = renderPageCanvas(curPage(), PAGE_W * 2, PAGE_H * 2);
+  $('#printImg').src = canvas.toDataURL('image/png');
+  toast('Choose “Save as PDF” in the print dialog');
+  setTimeout(()=> window.print(), 350);
+});
+
+$('#fullscreenBtn').addEventListener('click', ()=>{
+  if(document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.();
+});
+document.addEventListener('fullscreenchange', ()=> setTimeout(fitPage, 60));
+
+$('#focusBtn').addEventListener('click', ()=> { document.body.classList.add('focus'); setTimeout(fitPage, 30); });
+$('#exitFocusBtn').addEventListener('click', exitFocus);
+function exitFocus(){ document.body.classList.remove('focus'); setTimeout(fitPage, 30); }
+
+function togglePanel(){
+  if(window.innerWidth <= 900) document.body.classList.toggle('panel-open');
+  else document.body.classList.toggle('panel-hidden');
+  setTimeout(fitPage, 280);
+}
+$('#pagesToggle').addEventListener('click', togglePanel);
+
+const helpModal = $('#helpModal');
+$('#helpBtn').addEventListener('click', ()=> helpModal.hidden = false);
+$('#helpClose').addEventListener('click', ()=> helpModal.hidden = true);
+helpModal.addEventListener('click', e => { if(e.target === helpModal) helpModal.hidden = true; });
+
+/* Two-tap confirm for destructive actions (preserves any icon inside) */
+function armButton(btn, label, action){
+  if(!btn) return;
+  let armed = false, timer = null;
+  const labelEl = () => btn.querySelector('span') || btn;
+  btn.addEventListener('click', ()=>{
+    if(!armed){
+      armed = true;
+      btn.dataset.label = labelEl().textContent;
+      labelEl().textContent = label; btn.classList.add('armed');
+      timer = setTimeout(disarm, 3200);
+    } else {
+      clearTimeout(timer); disarm(); action();
+    }
+  });
+  function disarm(){ armed = false; labelEl().textContent = btn.dataset.label || labelEl().textContent; btn.classList.remove('armed'); }
+}
+armButton($('#clearPageBtn'), 'Tap again to clear ink', ()=>{
+  const page = curPage();
+  if(!page.objects.length){ toast('This page is already blank'); return; }
+  pushHistory({ kind:'clear', pageId:page.id, prev: page.objects.slice() });
+  page.objects = [];
+  redrawInk(); scheduleSave(); renderPageListSoon();
+  toast('Page cleared — Ctrl+Z brings it back');
+});
+armButton($('#deleteNoteBtn'), 'Tap again to move to Bin', ()=> deleteCurrentNote());
+armButton($('#deleteNoteBtn2'), 'Tap again to delete', ()=> deleteCurrentNote());
+
+/* Zoom buttons */
+$('#zoomIn').addEventListener('click', ()=>{ const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1.3); });
+$('#zoomOut').addEventListener('click', ()=>{ const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1/1.3); });
+$('#zoomFit').addEventListener('click', fitPage);
+
+/* ---------------- Keyboard ---------------- */
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'textarea';
+  if(e.key === ' ' && !typing){
+    spaceDown = true; e.preventDefault();
+    if(document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  }
+  if(typing) return;
+  if($('#editorView').hidden && e.key !== 'Escape') return;
+
+  const mod = e.ctrlKey || e.metaKey;
+  if(mod && e.key.toLowerCase() === 'z' && !e.shiftKey){ e.preventDefault(); undo(); return; }
+  if(mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))){ e.preventDefault(); redo(); return; }
+  if(mod && e.key.toLowerCase() === 's'){ e.preventDefault(); scheduleSave(); toast('Saved'); return; }
+  if(mod) return;
+
+  switch(e.key){
+    case 'Escape':
+      if(!helpModal.hidden) helpModal.hidden = true;
+      else if(selectedObjects.length) clearSelection();
+      else if(document.body.classList.contains('focus')) exitFocus();
+      else if(document.body.classList.contains('tools-hidden')) document.body.classList.remove('tools-hidden');
+      break;
+    case 'p': case 'P': case 'b': case 'B': setTool('pen'); break;
+    case 'n': case 'N': setTool('pencil'); break;
+    case 'm': case 'M': setTool('marker'); break;
+    case 'e': case 'E': setTool('eraser'); break;
+    case 't': case 'T': setTool('text'); break;
+    case 'h': case 'H': setTool('pan'); break;
+    case 'l': case 'L': setTool('lasso'); break;
+    case 'Delete': case 'Backspace':
+      if(selectedObjects.length){ e.preventDefault(); deleteSelection(); }
+      break;
+    case 'f': case 'F': fitPage(); break;
+    case '[': setSize(state.settings.size - 1); break;
+    case ']': setSize(state.settings.size + 1); break;
+    case '+': case '=': $('#zoomIn').click(); break;
+    case '-': $('#zoomOut').click(); break;
+    case 'PageDown':
+      if(state.current < state.pages.length - 1) switchPage(state.current + 1);
+      e.preventDefault(); break;
+    case 'PageUp':
+      if(state.current > 0) switchPage(state.current - 1);
+      e.preventDefault(); break;
+  }
+});
+document.addEventListener('keyup', e => { if(e.key === ' ') spaceDown = false; });
+
+/* ================= Library home, creation & screen flow ================= */
+const homeView = $('#homeView'), editorView = $('#editorView');
+let homeTab = 'all', homeSort = 'modified', homeQuery = '', homeFolder = null, homeListMode = false;
+
+function fmtDate(ts){
+  return new Date(ts).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' });
+}
+function fmtClock(ts){
+  return new Date(ts).toLocaleTimeString(undefined, { hour:'numeric', minute:'2-digit' });
+}
+function fmtDur(seconds){
+  seconds = Math.max(0, Math.round(seconds || 0));
+  return Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
+}
+function updateNoteTimestamp(){
+  const el = $('#noteTimestamp'); if(!el || !state) return;
+  const d = new Date(state.updatedAt), now = new Date();
+  el.textContent = d.toDateString() === now.toDateString()
+    ? `Today, ${fmtClock(state.updatedAt)}` : `${fmtDate(state.updatedAt)}, ${fmtClock(state.updatedAt)}`;
+}
+function updateGreeting(){
+  const h = new Date().getHours();
+  const words = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const t = $('#greetingTitle'); if(t) t.textContent = words;
+}
+function makePage(paper, objects){
+  return { id: uid(), name:'Page 1', paper: paper || 'dark', objects: objects || [] };
+}
+function wrapText(str, n){
+  const out = [];
+  for(let i = 0; i < str.length; i += n) out.push(str.slice(i, i + n));
+  return out.join('\n');
+}
+const TYPE_META = {
+  handwritten:{ label:'Handwritten', cls:'td-blue' },
+  typed:      { label:'Typed',       cls:'td-green' },
+  record:     { label:'Recording',   cls:'td-coral' },
+  file:       { label:'File',        cls:'td-purple' },
+  scan:       { label:'Scan',        cls:'td-teal' },
+  photo:      { label:'Photo',       cls:'td-teal' },
+  website:    { label:'Website',     cls:'td-amber' },
+};
+const STAR_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7Z"/></svg>';
+
+function noteSearchText(n){
+  let s = (n.name || '') + ' ';
+  for(const p of n.pages) for(const o of p.objects)
+    if(o.type === 'text') s += o.text + ' ';
+  for(const r of n.recordings || []) s += r.name + ' ';
+  for(const r of n.sources || []) s += (r.title || '') + ' ' + (r.url || '') + ' ' + (r.name || '');
+  return s.toLowerCase();
+}
+function visibleNotes(){
+  let list = library.notes.filter(n => homeTab === 'bin' ? n.deleted : !n.deleted);
+  if(homeTab === 'favorites') list = list.filter(n => n.favorite);
+  if(homeTab === 'shared') list = list.filter(n => n.shared);
+  if(homeFolder) list = list.filter(n => n.folder === homeFolder);
+  if(homeQuery) list = list.filter(n => noteSearchText(n).includes(homeQuery));
+  list = list.slice();
+  if(homeSort === 'modified') list.sort((a,b) => b.updatedAt - a.updatedAt);
+  else if(homeSort === 'created') list.sort((a,b) => b.createdAt - a.createdAt);
+  else list.sort((a,b) => (a.name||'').localeCompare(b.name||''));
+  return list;
+}
+
+function renderNotes(){
+  updateGreeting();
+  const grid = $('#notesGrid'), wrap = $('#notesWrap'), empty = $('#emptyState'), msg = $('#notesEmptyMsg');
+  grid.classList.toggle('list-mode', homeListMode);
+  const alive = library.notes.filter(n => !n.deleted).length;
+  const showEmpty = homeTab === 'all' && !homeQuery && !homeFolder && alive === 0;
+  empty.hidden = !showEmpty; wrap.hidden = showEmpty;
+  if(showEmpty) return;
+  const notes = visibleNotes();
+  grid.innerHTML = '';
+  msg.hidden = notes.length > 0;
+  if(!notes.length){
+    msg.textContent = homeTab === 'bin' ? 'The Bin is empty. Deleted notes end up here.'
+      : homeQuery ? `No notes match “${homeQuery}”.`
+      : homeFolder ? 'No notes in this folder yet.'
+      : homeTab === 'favorites' ? 'No favorites yet — star a note to pin it here.'
+      : homeTab === 'shared' ? 'Nothing shared yet — mark a note as Shared from its ⋯ menu.'
+      : 'No notes here yet.';
+  }
+  for(const note of notes){
+    const card = document.createElement('div');
+    card.className = 'note-card';
+    card.setAttribute('role', 'button');
+    card.setAttribute('tabindex', '0');
+    card.setAttribute('aria-label', `Open note: ${note.name || 'Untitled'}`);
+    const thumb = renderPageCanvas(note.pages[note.current] || note.pages[0], 240, 340);
+    thumb.className = 'note-thumb';
+    const body = document.createElement('div'); body.className = 'note-card-body';
+    const title = document.createElement('div'); title.className = 'note-card-title'; title.textContent = note.name || 'Untitled';
+    const meta = document.createElement('div'); meta.className = 'note-card-meta';
+    const tm = TYPE_META[note.type] || TYPE_META.handwritten;
+    meta.innerHTML = `<span class="type-dot ${tm.cls}"></span>`;
+    const sp = document.createElement('span');
+    sp.textContent = `${tm.label} · ${fmtDate(note.updatedAt)} · ${note.pages.length} page${note.pages.length > 1 ? 's' : ''}`;
+    meta.appendChild(sp);
+    if(note.favorite){ const st = document.createElement('span'); st.className = 'fav-star'; st.innerHTML = STAR_SVG; meta.appendChild(st); }
+    body.append(title, meta);
+    if(homeTab === 'bin'){
+      const acts = document.createElement('div'); acts.className = 'note-card-actions';
+      const restore = document.createElement('button'); restore.className = 'restore-btn'; restore.textContent = 'Restore';
+      const forever = document.createElement('button'); forever.className = 'forever-btn'; forever.textContent = 'Delete forever';
+      restore.addEventListener('click', e => {
+        e.stopPropagation(); note.deleted = false; note.updatedAt = Date.now();
+        persistLibrary(); renderNotes(); renderFolders(); toast('Note restored');
+      });
+      forever.addEventListener('click', e => {
+        e.stopPropagation();
+        if(!forever.classList.contains('armed')){
+          forever.classList.add('armed'); forever.textContent = 'Tap again to delete forever';
+          setTimeout(()=>{ forever.classList.remove('armed'); forever.textContent = 'Delete forever'; }, 3000);
+          return;
+        }
+        library.notes = library.notes.filter(n => n.id !== note.id);
+        if(library.activeId === note.id) library.activeId = (library.notes.find(n => !n.deleted) || {}).id || null;
+        persistLibrary(); renderNotes(); renderFolders(); toast('Note deleted forever');
+      });
+      acts.append(restore, forever); body.appendChild(acts);
+    }
+    card.append(thumb, body);
+    if(homeTab !== 'bin'){
+      card.addEventListener('click', ()=> openNote(note.id));
+      card.addEventListener('keydown', e =>{ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); openNote(note.id); }});
+    }
+    grid.appendChild(card);
+  }
+}
+
+function renderFolders(){
+  const list = $('#folderList'); if(!list) return;
+  list.innerHTML = '';
+  const mk = (label, active, count, onclick) => {
+    const b = document.createElement('button');
+    b.className = 'folder-item' + (active ? ' active' : '');
+    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
+    const s = document.createElement('span'); s.textContent = label; b.appendChild(s);
+    const c = document.createElement('span'); c.className = 'f-count'; c.textContent = count; b.appendChild(c);
+    b.addEventListener('click', onclick);
+    list.appendChild(b);
+  };
+  mk('All notes', !homeFolder, library.notes.filter(n => !n.deleted).length, ()=>{ homeFolder = null; renderFolders(); renderNotes(); });
+  for(const f of library.folders){
+    mk(f.name, homeFolder === f.id, library.notes.filter(n => !n.deleted && n.folder === f.id).length,
+      ()=>{ homeFolder = homeFolder === f.id ? null : f.id; renderFolders(); renderNotes(); });
+  }
+}
+
+/* ---------- Screen flow ---------- */
+function syncFavShareButtons(){
+  if(!state) return;
+  $('#favoriteBtn').classList.toggle('on', !!state.favorite);
+  $('#shareBtn').classList.toggle('on', !!state.shared);
+}
+function enterEditor(){
+  document.body.dataset.screen = 'editor';
+  document.body.classList.remove('tools-hidden','focus');
+  $('#showToolbarBtn').hidden = true;
+  if(window.innerWidth <= 900) document.body.classList.remove('panel-open');
+  else document.body.classList.remove('panel-hidden');
+  homeView.hidden = true; editorView.hidden = false;
+  $('#notebookTitle').value = state.name || '';
+  document.title = `${state.name || 'Notebook'} — NotePad Pro`;
+  const s = state.settings;
+  $('#palmToggle').checked = !!s.palm;
+  $('#stylusOnlyToggle').checked = !!s.stylusOnly;
+  $('#smoothToggle').checked = !!s.smooth;
+  setTool(s.tool || 'pen');
+  setColor(s.color || '#f5f5f5');
+  setSize(s.size || 7);
+  stage.dataset.tool = s.tool || 'pen';
+  updateNoteTimestamp();
+  syncFavShareButtons();
+  undoStack = []; redoStack = []; syncHistoryButtons();
+  clearSelection();
+  $('#moreMenu').hidden = true; $('#sourceMenu').hidden = true;
+  const aa = $('#askAnswer'); aa.hidden = true; aa.innerHTML = '';
+  redrawPaper(); redrawInk();
+  renderPageList(); renderRecordings(); renderSources();
+  setSaveStatus(false);
+  requestAnimationFrame(()=> fitPage());
+}
+function openNote(id){
+  const note = library.notes.find(n => n.id === id);
+  if(!note || note.deleted) return;
+  if(editingEl) closeTextEditor(false);
+  state = note;
+  library.activeId = id;
+  persistLibrary();
+  enterEditor();
+}
+function exitToHome(){
+  if(editingEl) closeTextEditor(false);
+  flushSave();
+  editorView.hidden = true; homeView.hidden = false;
+  document.body.dataset.screen = 'home';
+  document.body.classList.remove('focus','tools-hidden','panel-open');
+  $('#showToolbarBtn').hidden = true;
+  document.body.classList.remove('nav-open'); $('#sideScrim').hidden = true;
+  document.title = 'NotePad Pro — Handwrite notes';
+  renderFolders(); renderNotes();
+}
+function deleteCurrentNote(){
+  if(!state) return;
+  if(editingEl) closeTextEditor(false);
+  state.deleted = true;
+  library.activeId = (library.notes.find(n => n !== state && !n.deleted) || {}).id || null;
+  persistLibrary();
+  toast('Note moved to Bin');
+  exitToHome();
+}
+function createAndOpen(note, after){
+  library.notes.unshift(note);
+  library.activeId = note.id;
+  state = note;
+  persistLibrary();
+  enterEditor();
+  if(after) after();
+}
+$('#backBtn').addEventListener('click', exitToHome);
+
+/* ---------- Home wiring ---------- */
+document.querySelectorAll('.home-tab').forEach(b => b.addEventListener('click', ()=>{
+  homeTab = b.dataset.tab;
+  document.querySelectorAll('.home-tab').forEach(x => x.classList.toggle('active', x === b));
+  renderNotes();
+}));
+const sortMenu = $('#sortMenu');
+$('#sortBtn').addEventListener('click', e => { e.stopPropagation(); sortMenu.hidden = !sortMenu.hidden; });
+sortMenu.querySelectorAll('button').forEach(b => b.addEventListener('click', ()=>{
+  homeSort = b.dataset.sort;
+  $('#sortLabel').textContent = b.textContent;
+  sortMenu.hidden = true;
+  renderNotes();
+}));
+$('#viewToggleBtn').addEventListener('click', ()=>{ homeListMode = !homeListMode; renderNotes(); });
+$('#homeSearchBtn').addEventListener('click', ()=>{
+  const wrap = $('#homeSearchWrap');
+  wrap.hidden = !wrap.hidden;
+  if(!wrap.hidden) $('#homeSearchInput').focus();
+  else { homeQuery = ''; $('#homeSearchInput').value = ''; renderNotes(); }
+});
+$('#homeSearchInput').addEventListener('input', e =>{ homeQuery = e.target.value.trim().toLowerCase(); renderNotes(); });
+$('#avatarBtn').addEventListener('click', ()=> toast('Local profile — your notes never leave this device'));
+function closeSideNav(){ document.body.classList.remove('nav-open'); $('#sideScrim').hidden = true; }
+$('#sideMenuBtn').addEventListener('click', ()=>{ document.body.classList.add('nav-open'); $('#sideScrim').hidden = false; });
+$('#sideScrim').addEventListener('click', closeSideNav);
+$('#sideCollapse').addEventListener('click', ()=>{
+  if(window.innerWidth <= 760){ closeSideNav(); return; }
+  document.body.classList.toggle('side-collapsed');
+});
+$('#navHome').addEventListener('click', ()=>{
+  homeTab = 'all'; homeFolder = null; homeQuery = '';
+  $('#homeSearchInput').value = ''; $('#homeSearchWrap').hidden = true;
+  document.querySelectorAll('.home-tab').forEach(x => x.classList.toggle('active', x.dataset.tab === 'all'));
+  closeSideNav(); renderFolders(); renderNotes();
+});
+$('#navAsk').addEventListener('click', ()=>{
+  homeTab = 'all';
+  document.querySelectorAll('.home-tab').forEach(x => x.classList.toggle('active', x.dataset.tab === 'all'));
+  const wrap = $('#homeSearchWrap');
+  wrap.hidden = false;
+  const inp = $('#homeSearchInput'); inp.placeholder = 'Ask your notes…'; inp.focus();
+  closeSideNav(); renderNotes();
+});
+$('#navDiscover').addEventListener('click', ()=>{ closeSideNav(); $('#helpModal').hidden = false; });
+
+/* ---------- Create sheet & actions ---------- */
+const createSheet = $('#createSheet');
+function openSheet(){ createSheet.hidden = false; }
+function closeSheet(){ createSheet.hidden = true; }
+$('#homeFab').addEventListener('click', openSheet);
+$('#sheetClose').addEventListener('click', closeSheet);
+createSheet.querySelector('[data-close-sheet]').addEventListener('click', closeSheet);
+
+function openTypeEditor(){
+  if(!state) return;
+  const o = { type:'text', id:uid(), x:92, y:200, text:'', fontSize:40, color:'#232946',
+              fontFamily:'Inter, sans-serif', w:600, h:48 };
+  curPage().objects.push(o);
+  openTextEditor(o, true);
+}
+function textObj(x, y, text, fontSize, color, fontFamily){
+  return { type:'text', id:uid(), x, y, text, fontSize, color, fontFamily: fontFamily || 'Inter, sans-serif', w:700, h:fontSize*1.2 };
+}
+function handleCreateAction(action){
+  closeSheet(); closeSideNav();
+  if(action === 'handwrite'){
+    createAndOpen(blankNote('handwritten'));
+  } else if(action === 'type'){
+    createAndOpen(blankNote('typed', { paper:'blank', color:'#232946', pages:[makePage('blank')] }),
+      ()=> setTimeout(openTypeEditor, 380));
+  } else if(action === 'record'){
+    createAndOpen(blankNote('record'), ()=> setTimeout(openRecorder, 420));
+  } else if(action === 'file'){
+    const i = $('#fileInput'); i.dataset.mode = 'new-file'; i.click();
+  } else if(action === 'scan'){
+    const i = $('#cameraInput'); i.dataset.mode = 'new-scan'; i.click();
+  } else if(action === 'photo'){
+    const i = $('#cameraInput'); i.dataset.mode = 'new-photo'; i.click();
+  } else if(action === 'choosePhotos'){
+    const i = $('#photoInput'); i.dataset.mode = 'new-photo'; i.click();
+  } else if(action === 'website'){
+    openWebsiteModal('new');
+  } else if(action === 'folder'){
+    openFolderModal('sheet-create');
+  }
+}
+document.querySelectorAll('[data-create]').forEach(b =>
+  b.addEventListener('click', ()=> handleCreateAction(b.dataset.create)));
+$('#loadSampleBtn').addEventListener('click', ()=>{
+  const sample = normalizeNote(defaultNotebook());
+  sample.type = 'handwritten';
+  sample.name = 'Welcome to NotePad Pro';
+  library.notes.unshift(sample);
+  library.activeId = sample.id;
+  state = sample;
+  persistLibrary();
+  enterEditor();
+  toast('Sample notebook — try writing on the first page');
+});
+
+/* ---------- File / photo / audio imports ---------- */
+function readDataURL(blob){
+  return new Promise((res, rej)=>{
+    const r = new FileReader();
+    r.onload = ()=> res(r.result); r.onerror = rej; r.readAsDataURL(blob);
+  });
+}
+function loadImageEl(src){
+  return new Promise((res, rej)=>{
+    const i = new Image(); i.onload = ()=> res(i); i.onerror = rej; i.src = src;
+  });
+}
+function imageObjectFrom(img, src){
+  const sc = Math.min(1, 1040/img.naturalWidth, 1420/img.naturalHeight);
+  const w = Math.round(img.naturalWidth*sc), h = Math.round(img.naturalHeight*sc);
+  return { type:'image', id:uid(), src, x:Math.round((PAGE_W-w)/2), y:130, w, h };
+}
+async function importImageFile(file, mode){
+  const src = await readDataURL(file);
+  const img = await loadImageEl(src);
+  const obj = imageObjectFrom(img, src);
+  if(mode === 'attach-page'){
+    if(!state) return;
+    const pg = curPage(); pg.objects.push(obj);
+    pushHistory({ kind:'add', pageId:pg.id, obj, index: pg.objects.length-1 });
+    redrawInk(); scheduleSave(); renderPageListSoon();
+    toast('Image added to this page');
+  } else {
+    const type = mode === 'new-scan' ? 'scan' : mode === 'new-photo' ? 'photo' : 'file';
+    const name = mode === 'new-scan' ? `Scan · ${fmtDate(Date.now())}`
+      : (mode === 'new-photo' ? `Photo · ${fmtDate(Date.now())}` : (file.name || autoTitle()).replace(/\.[^.]+$/, ''));
+    createAndOpen(blankNote(type, { name, paper:'blank', color:'#232946', pages:[makePage('blank', [obj])] }));
+  }
+}
+async function importAudioFile(file, mode){
+  const src = await readDataURL(file);
+  const entry = { id:uid(), name:file.name || 'Recording', duration:0, dataUrl:src, createdAt:Date.now() };
+  if(mode === 'attach' && state){
+    state.recordings.unshift(entry);
+    renderRecordings(); scheduleSave();
+    toast('Audio added to this note');
+  } else {
+    const note = blankNote('record', { name:(file.name || 'Recording').replace(/\.[^.]+$/, '') });
+    note.recordings.unshift(entry);
+    createAndOpen(note);
+    setTimeout(renderRecordings, 50);
+  }
+}
+function importOtherFile(file, mode){
+  const src = { id:uid(), kind:'file', name:file.name, createdAt:Date.now() };
+  if(mode === 'attach' && state){
+    state.sources.unshift(src);
+    renderSources(); scheduleSave();
+    toast('File attached to this note');
+    return;
+  }
+  const note = blankNote('file', {
+    name: file.name.replace(/\.[^.]+$/, '') || 'File note', paper:'blank', color:'#232946',
+    pages:[makePage('blank', [
+      textObj(92, 200, file.name, 44, '#232946'),
+      textObj(92, 290, 'Saved as a source on this note.\nImages and audio open right inside NotePad Pro.', 36, '#5b6478'),
+    ])]
+  });
+  note.sources.push(src);
+  createAndOpen(note);
+}
+async function onFileChosen(input){
+  const file = input.files && input.files[0];
+  const mode = input.dataset.mode || 'new-file';
+  input.value = '';
+  if(!file) return;
+  try{
+    if(file.type.startsWith('image/'))
+      await importImageFile(file, input.id === 'pageImageInput' ? 'attach-page' : mode);
+    else if(file.type === 'application/pdf' || /\.pdf$/i.test(file.name))
+      await importPdfFile(file, mode === 'attach-file' ? 'attach-page' : mode);
+    else if(file.type.startsWith('audio/'))
+      await importAudioFile(file, mode === 'attach-file' ? 'attach' : mode);
+    else
+      importOtherFile(file, mode === 'attach-file' ? 'attach' : mode);
+  }catch(err){
+    console.error(err);
+    toast('Could not open that file');
+  }
+}
+['fileInput','cameraInput','photoInput','pageImageInput'].forEach(id =>
+  document.getElementById(id).addEventListener('change', e => onFileChosen(e.target)));
+$('#insertImageBtn').addEventListener('click', ()=>{
+  const i = $('#pageImageInput'); i.dataset.mode = 'attach-page'; i.click();
+});
+
+/* ---------- Sources in the editor panel ---------- */
+function armDelete(btn, action){
+  btn.addEventListener('click', ()=>{
+    if(!btn.classList.contains('armed')){
+      btn.classList.add('armed'); btn.textContent = 'Tap again';
+      btn.title = 'Tap again to remove';
+      setTimeout(()=>{ btn.classList.remove('armed'); btn.textContent = '×'; }, 2600);
+      return;
+    }
+    action();
+  });
+}
+/* ----- audio waveform + writing sync ----- */
+const wavePeaksCache = new Map();
+function pseudoPeaks(entry, bars){
+  let seed = 7;
+  const s = String(entry.id || '') + String(entry.name || '');
+  for(let i = 0; i < s.length; i++) seed = ((seed * 31) + s.charCodeAt(i)) >>> 0;
+  const out = [];
+  for(let i = 0; i < bars; i++){
+    seed = ((seed * 1664525) + 1013904223) >>> 0;
+    out.push(0.22 + ((seed % 1000) / 1000) * 0.78);
+  }
+  return out;
+}
+async function computePeaks(entry, bars){
+  bars = bars || 56;
+  const key = entry.id + ':' + bars;
+  if(wavePeaksCache.has(key)) return wavePeaksCache.get(key);
+  let peaks = null;
+  try{
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) throw new Error('no AudioContext');
+    const ctx = new AC();
+    const buf = await (await fetch(entry.dataUrl)).arrayBuffer();
+    const decoded = await ctx.decodeAudioData(buf.slice(0));
+    const ch = decoded.getChannelData(0);
+    const block = Math.max(1, Math.floor(ch.length / bars));
+    peaks = [];
+    for(let i = 0; i < bars; i++){
+      let max = 0;
+      const from = i * block;
+      for(let j = from; j < Math.min(ch.length, from + block); j++){
+        const v = Math.abs(ch[j]);
+        if(v > max) max = v;
+      }
+      peaks.push(Math.max(0.06, max));
+    }
+    if(ctx.close) ctx.close();
+  }catch(e){
+    peaks = pseudoPeaks(entry, bars);
+  }
+  wavePeaksCache.set(key, peaks);
+  return peaks;
+}
+const WAVE_PLAY_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+const WAVE_PAUSE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>';
+function drawWave(canvas, peaks, progress){
+  const ctx = canvas.getContext('2d'); if(!ctx) return;
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+  const n = (peaks && peaks.length) || 56;
+  const bw = W / n;
+  for(let i = 0; i < n; i++){
+    const amp = Math.max(2, ((peaks && peaks[i]) || 0.2) * (H / 2 - 4));
+    ctx.fillStyle = (i / n <= progress) ? '#5b8cff' : '#4a4c59';
+    ctx.fillRect(i * bw + bw * 0.18, H / 2 - amp, Math.max(1.5, bw * 0.64), amp * 2);
+  }
+}
+let highlightTimer = null;
+function highlightSyncMoment(entry, tMs){
+  clearTimeout(highlightTimer);
+  const found = [];
+  let pageIdx = -1;
+  state.pages.forEach((p, pi) => p.objects.forEach(o => {
+    if(o.type === 'stroke' && o.recId === entry.id && o.t != null && Math.abs(o.t - tMs) <= 2200){
+      found.push(o);
+      if(pageIdx < 0) pageIdx = pi;
+    }
+  }));
+  if(pageIdx >= 0 && pageIdx !== state.current){ clearSelection(); switchPage(pageIdx); }
+  drawSelectionOverlay();
+  if(!found.length) return;
+  lassoCtx.save();
+  lassoCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
+  lassoCtx.lineCap = 'round'; lassoCtx.lineJoin = 'round';
+  lassoCtx.strokeStyle = 'rgba(245,185,66,.95)';
+  for(const s of found){
+    for(let i = 1; i < s.points.length; i++){
+      const a = s.points[i-1], b = s.points[i];
+      lassoCtx.lineWidth = widthAt(s, ((a.p||0) + (b.p||0)) / 2, a) + 8;
+      lassoCtx.beginPath(); lassoCtx.moveTo(a.x, a.y); lassoCtx.lineTo(b.x, b.y); lassoCtx.stroke();
+    }
+  }
+  lassoCtx.restore();
+  highlightTimer = setTimeout(()=> drawSelectionOverlay(), 1700);
+}
+function renderRecordings(){
+  const list = $('#recordingsList'); if(!list || !state) return;
+  list.innerHTML = '';
+  if(!state.recordings.length){
+    const p = document.createElement('p'); p.className = 'panel-hint';
+    p.textContent = 'No recordings yet — tap + to record one.';
+    list.appendChild(p);
+    return;
+  }
+  for(const rec of state.recordings){
+    const item = document.createElement('div'); item.className = 'rec-item';
+    const meta = document.createElement('div'); meta.className = 'rec-meta';
+    const nm = document.createElement('span');
+    nm.textContent = rec.name + (rec.duration ? ` · ${fmtDur(rec.duration / 1000)}` : '');
+    const del = document.createElement('button'); del.className = 'r-del'; del.textContent = '×'; del.title = 'Remove recording';
+    armDelete(del, ()=>{
+      state.recordings = state.recordings.filter(r => r.id !== rec.id);
+      wavePeaksCache.delete(rec.id + ':56');
+      renderRecordings(); scheduleSave(); toast('Recording removed');
+    });
+    meta.append(nm, del);
+
+    const waveWrap = document.createElement('div'); waveWrap.className = 'wave-wrap';
+    const playBtn = document.createElement('button'); playBtn.className = 'wave-play';
+    playBtn.innerHTML = WAVE_PLAY_SVG; playBtn.setAttribute('aria-label', 'Play or pause recording');
+    const box = document.createElement('div'); box.className = 'wave-box';
+    const canvas = document.createElement('canvas'); canvas.className = 'wave-canvas'; canvas.width = 440; canvas.height = 64;
+    const markersDiv = document.createElement('div'); markersDiv.className = 'wave-markers';
+    box.append(canvas, markersDiv);
+    const timeSpan = document.createElement('span'); timeSpan.className = 'wave-time';
+    timeSpan.textContent = `0:00 / ${rec.duration ? fmtDur(rec.duration / 1000) : '--:--'}`;
+    const audio = document.createElement('audio');
+    audio.className = 'rec-audio-native'; audio.preload = 'metadata'; audio.src = rec.dataUrl;
+    waveWrap.append(playBtn, box, timeSpan, audio);
+    item.append(meta, waveWrap);
+    list.appendChild(item);
+
+    let peaks = pseudoPeaks(rec, 56);
+    drawWave(canvas, peaks, 0);
+    computePeaks(rec, 56).then(p => {
+      peaks = p;
+      const d = audio.duration || 0;
+      drawWave(canvas, peaks, d ? audio.currentTime / d : 0);
+    }).catch(()=>{});
+
+    /* sync markers: amber dots where writing happened during this recording */
+    const markers = [];
+    const strokesAll = [];
+    state.pages.forEach(p => p.objects.forEach(o => {
+      if(o.type === 'stroke' && o.recId === rec.id && o.t != null) strokesAll.push(o);
+    }));
+    const durMs = rec.duration || 0;
+    if(strokesAll.length && durMs > 0){
+      const win = Math.max(2000, durMs / 40);
+      const buckets = new Map();
+      strokesAll.forEach(o => {
+        const b = Math.floor(o.t / win) * win;
+        if(!buckets.has(b)) buckets.set(b, o.t);
+      });
+      [...buckets.entries()].sort((a, b) => a[0] - b[0]).forEach(([, t]) => {
+        const m = document.createElement('button');
+        m.className = 'wave-marker'; m.type = 'button';
+        m.style.left = Math.min(100, Math.max(0, t / durMs * 100)) + '%';
+        m.title = `${fmtDur(t / 1000)} — tap to show this writing`;
+        m.addEventListener('click', ev => {
+          ev.stopPropagation();
+          try{ audio.currentTime = t / 1000; }catch(e){}
+          highlightSyncMoment(rec, t);
+        });
+        markersDiv.appendChild(m);
+        markers.push({ t, el: m });
+      });
+    }
+
+    const refreshWave = () => {
+      const d = audio.duration || (rec.duration ? rec.duration / 1000 : 0);
+      if(d){
+        drawWave(canvas, peaks, audio.currentTime / d);
+        timeSpan.textContent = `${fmtDur(audio.currentTime)} / ${fmtDur(d)}`;
+        const curMs = audio.currentTime * 1000;
+        let active = null;
+        markers.forEach(m =>{ if(m.t <= curMs) active = m; });
+        markers.forEach(m => m.el.classList.toggle('active', m === active));
+      }
+    };
+    audio.addEventListener('loadedmetadata', refreshWave);
+    audio.addEventListener('timeupdate', refreshWave);
+    audio.addEventListener('play', ()=>{ playBtn.innerHTML = WAVE_PAUSE_SVG; });
+    audio.addEventListener('pause', ()=>{ playBtn.innerHTML = WAVE_PLAY_SVG; refreshWave(); });
+    audio.addEventListener('ended', ()=>{ playBtn.innerHTML = WAVE_PLAY_SVG; drawWave(canvas, peaks, 0); });
+    playBtn.addEventListener('click', ()=>{
+      if(audio.paused) audio.play().catch(()=> toast('Audio play nahi ho raha'));
+      else audio.pause();
+    });
+    box.addEventListener('click', e => {
+      const r = box.getBoundingClientRect();
+      if(!r.width) return;
+      const frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const d = audio.duration || (rec.duration ? rec.duration / 1000 : 0);
+      if(d){ try{ audio.currentTime = frac * d; }catch(err){} }
+      setTimeout(refreshWave, 30);
+    });
+  }
+}
+
+function renderSources(){
+  const list = $('#sourcesList'); if(!list || !state) return;
+  list.innerHTML = '';
+  if(!state.sources.length){
+    const p = document.createElement('p'); p.className = 'panel-hint';
+    p.textContent = 'Nothing attached yet.'; list.appendChild(p); return;
+  }
+  for(const src of state.sources){
+    const item = document.createElement('div'); item.className = 'src-item';
+    const wrap = document.createElement('div');
+    if(src.kind === 'website'){
+      const a = document.createElement('a');
+      a.href = src.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = src.title || src.url;
+      const sub = document.createElement('div'); sub.className = 'src-sub';
+      try{ sub.textContent = new URL(src.url).hostname; }catch(e){ sub.textContent = 'Website'; }
+      wrap.append(a, sub);
+    } else {
+      const nm = document.createElement('div'); nm.className = 'src-name'; nm.textContent = src.name;
+      const sub = document.createElement('div'); sub.className = 'src-sub'; sub.textContent = 'Attached file';
+      wrap.append(nm, sub);
+    }
+    const del = document.createElement('button'); del.className = 'r-del'; del.textContent = '×'; del.title = 'Remove source';
+    armDelete(del, ()=>{
+      state.sources = state.sources.filter(s => s.id !== src.id);
+      renderSources(); scheduleSave(); toast('Source removed');
+    });
+    item.append(wrap, del);
+    list.appendChild(item);
+  }
+}
+
+/* source "+" menu */
+const sourceMenu = $('#sourceMenu');
+$('#addSourceBtn').addEventListener('click', e =>{ e.stopPropagation(); sourceMenu.hidden = !sourceMenu.hidden; });
+sourceMenu.querySelectorAll('button').forEach(b => b.addEventListener('click', ()=>{
+  sourceMenu.hidden = true;
+  const a = b.dataset.sourceAction;
+  if(a === 'website') openWebsiteModal('attach');
+  else if(a === 'photo'){ const i = $('#cameraInput'); i.dataset.mode = 'attach-page'; i.click(); }
+  else if(a === 'record') openRecorder();
+  else if(a === 'file'){ const i = $('#fileInput'); i.dataset.mode = 'attach-file'; i.click(); }
+}));
+
+/* ---------- Website modal ---------- */
+let websiteContext = 'new';
+const websiteModal = $('#websiteModal');
+function openWebsiteModal(ctx){
+  websiteContext = ctx;
+  $('#websiteTitleInput').value = ''; $('#websiteUrlInput').value = '';
+  $('#websiteSubmit').textContent = ctx === 'attach' ? 'Attach website' : 'Create note';
+  websiteModal.hidden = false;
+  setTimeout(()=> $('#websiteUrlInput').focus(), 60);
+}
+function closeWebsiteModal(){ websiteModal.hidden = true; }
+$('#websiteCancel').addEventListener('click', closeWebsiteModal);
+websiteModal.querySelector('[data-close-website]').addEventListener('click', closeWebsiteModal);
+function submitWebsite(){
+  let url = $('#websiteUrlInput').value.trim();
+  if(!url){ toast('Paste a link first'); return; }
+  if(!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  let parsed;
+  try{ parsed = new URL(url); }catch(e){ toast('That link doesn’t look valid'); return; }
+  const title = $('#websiteTitleInput').value.trim() || parsed.hostname.replace(/^www\./, '');
+  const src = { id:uid(), kind:'website', url, title, createdAt:Date.now() };
+  if(websiteContext === 'attach' && state){
+    state.sources.unshift(src);
+    renderSources(); scheduleSave();
+    toast('Website added to Sources');
+  } else {
+    const note = blankNote('website', {
+      name: title, paper:'blank', color:'#232946',
+      pages:[makePage('blank', [
+        textObj(92, 200, wrapText(title, 30), 54, '#232946'),
+        textObj(92, 330, wrapText(url, 42), 34, '#2563eb'),
+        textObj(92, 470, 'Saved from Website. Open the link any time from Sources in the note panel.', 36, '#5b6478'),
+      ])]
+    });
+    note.sources.push(src);
+    createAndOpen(note);
+  }
+  closeWebsiteModal();
+}
+$('#websiteSubmit').addEventListener('click', submitWebsite);
+$('#websiteUrlInput').addEventListener('keydown', e =>{ if(e.key === 'Enter') submitWebsite(); });
+
+/* ---------- Folder modal ---------- */
+let folderContext = 'folder-only';
+const folderModal = $('#folderModal');
+function openFolderModal(ctx){
+  folderContext = ctx;
+  $('#folderNameInput').value = '';
+  folderModal.hidden = false;
+  setTimeout(()=> $('#folderNameInput').focus(), 60);
+}
+function closeFolderModal(){ folderModal.hidden = true; }
+$('#folderCancel').addEventListener('click', closeFolderModal);
+folderModal.querySelector('[data-close-folder]').addEventListener('click', closeFolderModal);
+function submitFolder(){
+  const name = $('#folderNameInput').value.trim();
+  if(!name){ toast('Give the folder a name'); return; }
+  const folder = { id: uid(), name };
+  library.folders.push(folder);
+  persistLibrary();
+  closeFolderModal();
+  if(folderContext === 'sheet-create'){
+    createAndOpen(blankNote('handwritten', { folder: folder.id }));
+    toast(`Folder “${name}” created`);
+  } else {
+    homeFolder = folder.id;
+    renderFolders(); renderNotes();
+    toast(`Folder “${name}” created`);
+  }
+}
+$('#folderSubmit').addEventListener('click', submitFolder);
+$('#folderNameInput').addEventListener('keydown', e =>{ if(e.key === 'Enter') submitFolder(); });
+$('#addFolderBtn').addEventListener('click', ()=> openFolderModal('folder-only'));
+
+/* ---------- Audio recorder ---------- */
+const recorderModal = $('#recorderModal');
+let recStream = null, recRecorder = null, recChunks = [], recBlob = null, recStartAt = 0, recTimerInt = null;
+let recEntryId = null, syncSession = null;   // strokes written during recording carry t + recId
+function openRecorder(){
+  recBlob = null;
+  $('#recTimer').textContent = '0:00';
+  $('#recStatus').textContent = 'Tap record and speak — the audio is saved to this note.';
+  $('#recToggleBtn').classList.remove('recording');
+  const prev = $('#recPreview'); prev.hidden = true; prev.removeAttribute('src');
+  $('#recSaveBtn').disabled = true;
+  recorderModal.hidden = false;
+}
+function closeRecorder(){
+  stopRecorderTracks();
+  syncSession = null; recEntryId = null;
+  recorderModal.hidden = true;
+}
+function stopRecorderTracks(){
+  clearInterval(recTimerInt); recTimerInt = null;
+  if(recStream){ recStream.getTracks().forEach(t => t.stop()); recStream = null; }
+  if(recRecorder && recRecorder.state === 'recording'){ try{ recRecorder.stop(); }catch(e){} }
+  recRecorder = null;
+}
+async function toggleRecording(){
+  const btn = $('#recToggleBtn');
+  if(recRecorder && recRecorder.state === 'recording'){ recRecorder.stop(); return; }
+  if(!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined'){
+    $('#recStatus').textContent = 'Recording isn’t supported in this browser.';
+    return;
+  }
+  try{
+    recStream = await navigator.mediaDevices.getUserMedia({ audio:true });
+  }catch(e){
+    $('#recStatus').textContent = 'Microphone access was denied. Allow it in the browser settings, then try again.';
+    return;
+  }
+  recChunks = [];
+  recRecorder = new MediaRecorder(recStream);
+  recRecorder.ondataavailable = e =>{ if(e.data.size) recChunks.push(e.data); };
+  recRecorder.onstop = ()=>{
+    if(syncSession) syncSession.endedAt = Date.now();
+    clearInterval(recTimerInt); recTimerInt = null;
+    if(recStream){ recStream.getTracks().forEach(t => t.stop()); recStream = null; }
+    btn.classList.remove('recording');
+    recBlob = new Blob(recChunks, { type: (recRecorder && recRecorder.mimeType) || 'audio/webm' });
+    const prev = $('#recPreview');
+    prev.src = URL.createObjectURL(recBlob); prev.hidden = false;
+    $('#recSaveBtn').disabled = false;
+    $('#recStatus').textContent = 'Recorded — listen back, then tap Save.';
+  };
+  recRecorder.start();
+  recEntryId = uid();
+  if(state) syncSession = { noteId: state.id, recId: recEntryId, startedAt: Date.now(), endedAt: null };
+  btn.classList.add('recording');
+  $('#recStatus').textContent = 'Recording… tap the button again to stop.';
+  $('#recSaveBtn').disabled = true;
+  recStartAt = Date.now();
+  clearInterval(recTimerInt);
+  recTimerInt = setInterval(()=>{ $('#recTimer').textContent = fmtDur((Date.now()-recStartAt)/1000); }, 250);
+}
+$('#recToggleBtn').addEventListener('click', toggleRecording);
+$('#recCancel').addEventListener('click', closeRecorder);
+recorderModal.querySelector('[data-close-recorder]').addEventListener('click', closeRecorder);
+$('#recSaveBtn').addEventListener('click', async ()=>{
+  if(!recBlob || !state){ toast('Record something first'); return; }
+  const secs = (Date.now() - recStartAt) / 1000;
+  const dataUrl = await readDataURL(recBlob);
+  state.recordings.unshift({
+    id: recEntryId || uid(), name: `Recording · ${fmtDur(secs)}`, duration: Math.round(secs*1000),
+    dataUrl, createdAt: Date.now()
+  });
+  if(state.type === 'handwritten' && state.recordings.length === 1 && state.pages[0].objects.length === 0)
+    state.type = 'record';
+  renderRecordings(); scheduleSave();
+  closeRecorder();
+  toast('Recording saved to this note');
+});
+
+/* ---------- Overview (from typed text) & Ask this note ---------- */
+function collectNoteLines(){
+  const lines = [];
+  if(!state) return lines;
+  for(const p of state.pages) for(const o of p.objects)
+    if(o.type === 'text') o.text.split('\n').forEach(l =>{ const t = l.trim(); if(t) lines.push(t); });
+  return lines;
+}
+let overviewLines = [];
+$('#overviewBtn').addEventListener('click', ()=>{
+  overviewLines = collectNoteLines().slice(0, 14);
+  const content = $('#overviewContent');
+  content.innerHTML = '';
+  if(!overviewLines.length){
+    const p = document.createElement('p'); p.className = 'ov-empty';
+    p.textContent = 'No typed text in this note yet. Add text with the Text tool (T), then create an overview. Handwriting can’t be read offline, so it won’t appear here.';
+    content.appendChild(p);
+    $('#overviewAddBtn').hidden = true;
+  } else {
+    const p = document.createElement('p');
+    p.textContent = `An overview page from the ${overviewLines.length} typed line${overviewLines.length > 1 ? 's' : ''} in this note:`;
+    const ul = document.createElement('ul');
+    overviewLines.forEach(l =>{ const li = document.createElement('li'); li.textContent = l.length > 180 ? l.slice(0,180) + '…' : l; ul.appendChild(li); });
+    content.append(p, ul);
+    $('#overviewAddBtn').hidden = false;
+  }
+  $('#overviewModal').hidden = false;
+});
+function closeOverview(){ $('#overviewModal').hidden = true; }
+$('#overviewClose').addEventListener('click', closeOverview);
+$('#overviewModal').querySelector('[data-close-overview]').addEventListener('click', closeOverview);
+$('#overviewAddBtn').addEventListener('click', ()=>{
+  if(!state || !overviewLines.length) return;
+  const objs = [textObj(92, 170, 'Overview', 56, '#232946')];
+  overviewLines.forEach((l, i) => objs.push(textObj(92, 270 + i*58, wrapText(l, 52), 37, '#333a4a')));
+  const pg = makePage('lined', objs); pg.name = 'Overview';
+  state.pages.push(pg);
+  closeOverview();
+  switchPage(state.pages.length - 1);
+  toast('Overview page added');
+});
+
+function runAsk(q){
+  const box = $('#askAnswer');
+  box.innerHTML = ''; box.hidden = false;
+  if(!state) return;
+  const words = q.toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 2);
+  const lines = collectNoteLines();
+  let matches = words.length ? lines.filter(l => words.some(w => l.toLowerCase().includes(w))) : [];
+  if((/pages?/.test(q.toLowerCase())) && !matches.length)
+    matches = [`This note has ${state.pages.length} page${state.pages.length > 1 ? 's' : ''}.`];
+  if(/record/.test(q.toLowerCase()) && !matches.length)
+    matches = [`This note has ${state.recordings.length} recording${state.recordings.length === 1 ? '' : 's'}.`];
+  if(!matches.length){
+    box.textContent = 'I couldn’t find that in the typed text of this note. Try a word from the page — or add typed text with the Text tool (T).';
+    return;
+  }
+  const head = document.createElement('div');
+  head.textContent = 'From this note:';
+  head.style.fontWeight = '700';
+  const ul = document.createElement('ul');
+  matches.slice(0,3).forEach(l =>{ const li = document.createElement('li'); li.textContent = l.length > 180 ? l.slice(0,180) + '…' : l; ul.appendChild(li); });
+  box.append(head, ul);
+}
+$('#askForm').addEventListener('submit', e =>{ e.preventDefault(); const q = $('#askInput').value.trim(); if(q) runAsk(q); });
+$('#askMicBtn').addEventListener('click', ()=>{
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ toast('Voice typing isn’t supported in this browser — type your question'); return; }
+  const r = new SR();
+  r.lang = navigator.language || 'en-US';
+  r.interimResults = false;
+  const btn = $('#askMicBtn');
+  r.onstart = ()=> btn.classList.add('listening');
+  r.onend = ()=> btn.classList.remove('listening');
+  r.onerror = ()=>{ btn.classList.remove('listening'); toast('Couldn’t hear that — try typing'); };
+  r.onresult = ev =>{ const t = ev.results[0][0].transcript; $('#askInput').value = t; runAsk(t); };
+  try{ r.start(); }catch(e){ toast('Voice typing isn’t available right now'); }
+});
+
+/* ---------- Editor chrome extras ---------- */
+$('#addPageQuick').addEventListener('click', ()=> addPage());
+function ensurePanelOpen(){
+  if(window.innerWidth <= 900){ if(!document.body.classList.contains('panel-open')) document.body.classList.add('panel-open'); }
+  else document.body.classList.remove('panel-hidden');
+}
+$('#findBtn').addEventListener('click', ()=>{
+  ensurePanelOpen();
+  const inp = $('#askInput');
+  setTimeout(()=> inp.focus(), 60);
+});
+$('#layersBtn').addEventListener('click', ()=>{
+  ensurePanelOpen();
+  setTimeout(()=> $('#palmToggle').scrollIntoView({ behavior:'smooth', block:'center' }), 80);
+});
+$('#toolbarCollapse').addEventListener('click', ()=>{
+  document.body.classList.add('tools-hidden');
+  $('#showToolbarBtn').hidden = false;
+});
+$('#showToolbarBtn').addEventListener('click', ()=>{
+  document.body.classList.remove('tools-hidden');
+  $('#showToolbarBtn').hidden = true;
+});
+const moreMenu = $('#moreMenu');
+$('#moreBtn').addEventListener('click', e =>{ e.stopPropagation(); moreMenu.hidden = !moreMenu.hidden; });
+moreMenu.addEventListener('click', e =>{ if(e.target.closest('button') && !e.target.closest('#deleteNoteBtn2')) moreMenu.hidden = true; });
+$('#favoriteBtn').addEventListener('click', ()=>{
+  if(!state) return;
+  state.favorite = !state.favorite;
+  syncFavShareButtons(); scheduleSave();
+  toast(state.favorite ? 'Added to Favorites' : 'Removed from Favorites');
+});
+$('#shareBtn').addEventListener('click', ()=>{
+  if(!state) return;
+  state.shared = !state.shared;
+  syncFavShareButtons(); scheduleSave();
+  toast(state.shared ? 'Marked as Shared — find it under the Shared tab' : 'No longer shared');
+});
+document.addEventListener('click', e => {
+  if(!e.target.closest('#editorTopRight')) moreMenu.hidden = true;
+  if(!e.target.closest('.source-add-wrap')) sourceMenu.hidden = true;
+  if(!e.target.closest('.home-sortwrap')) sortMenu.hidden = true;
+});
+
+/* ================= Auto-update =================
+   The server publishes version.json. On load (and every 5 minutes, when
+   the tab regains focus, and whenever "Check for updates" is tapped) the
+   app compares it with the installed version. If the server is ahead, an
+   update popup appears; "Update now" clears the service-worker cache and
+   reloads fresh, then a one-time "What's new" popup shows the notes.
+   To release: bump `latest` + notes in version.json, APP_VERSION here,
+   and CACHE_VERSION in sw.js — all to the same number. */
+const APP_VERSION = '2.0.0';
+const UPDATE_CHECK_MS = 5 * 60 * 1000;
+const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
+
+function storeGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function storeSet(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
+function cmpVer(a, b){
+  const pa = String(a || '0').split('.').map(Number), pb = String(b || '0').split('.').map(Number);
+  for(let i = 0; i < Math.max(pa.length, pb.length); i++){
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if(d) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+function installedVersion(){
+  const applied = storeGet(KEY_APPLIED);
+  return (applied && cmpVer(applied, APP_VERSION) > 0) ? applied : APP_VERSION;
+}
+function releaseNotes(data, version){
+  const n = data && data.releases && data.releases[version] && data.releases[version].notes;
+  return (Array.isArray(n) && n.length) ? n : ['Performance improvements and bug fixes.'];
+}
+function fillNotesList(ul, notes){
+  ul.innerHTML = '';
+  notes.forEach(t =>{ const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+}
+
+let pendingUpdateData = null, updateCheckInFlight = false, lastUpdateCheckAt = 0;
+let waitingWorker = null, swRegistration = null;
+
+function maybeShowWhatsNew(data){
+  const applied = storeGet(KEY_APPLIED);
+  let lastSeen = storeGet(KEY_SEEN);
+  if(!lastSeen){ storeSet(KEY_SEEN, APP_VERSION); lastSeen = APP_VERSION; }
+  if(!applied || cmpVer(applied, lastSeen) <= 0) return false;
+  $('#whatsNewVersion').textContent = 'v' + applied;
+  $('#whatsNewTitle').textContent = `What’s new in v${applied}`;
+  fillNotesList($('#whatsNewNotes'), releaseNotes(data, applied));
+  $('#whatsNewModal').hidden = false;
+  storeSet(KEY_SEEN, applied);
+  return true;
+}
+function showUpdatePopup(data){
+  const latest = data.latest || data.version;
+  if(!latest) return;
+  $('#updateCurrentVersion').textContent = 'v' + installedVersion();
+  $('#updateNewVersion').textContent = 'v' + latest;
+  fillNotesList($('#updateNotesList'), releaseNotes(data, latest));
+  const force = !!data.force;
+  $('#updateLaterBtn').hidden = force;
+  $('#updateLaterBtn').disabled = false;
+  $('#updateForceNote').hidden = !force;
+  $('#updateProgress').hidden = true;
+  const nowBtn = $('#updateNowBtn');
+  nowBtn.disabled = false; nowBtn.textContent = 'Update now';
+  $('#updateModal').hidden = false;
+}
+function dismissUpdatePopup(){
+  const latest = pendingUpdateData && (pendingUpdateData.latest || pendingUpdateData.version);
+  if(latest) storeSet(KEY_DISMISSED, JSON.stringify({ version: latest, at: Date.now() }));
+  $('#updateModal').hidden = true;
+}
+async function checkForUpdates(opts){
+  opts = opts || {};
+  if(updateCheckInFlight) return false;
+  updateCheckInFlight = true;
+  lastUpdateCheckAt = Date.now();
+  try{
+    const res = await fetch('version.json?' + Date.now(), { cache: 'no-store' });
+    if(!res.ok) throw new Error('version.json unavailable');
+    const data = await res.json();
+    pendingUpdateData = data;
+    maybeShowWhatsNew(data);
+    const latest = data.latest || data.version;
+    if(!latest) throw new Error('no version in version.json');
+    const inst = installedVersion();
+    if(cmpVer(latest, inst) > 0){
+      if(!opts.manual){
+        let dismissed = null;
+        try{ dismissed = JSON.parse(storeGet(KEY_DISMISSED) || 'null'); }catch(e){}
+        const snoozed = dismissed && dismissed.version === latest &&
+          (Date.now() - dismissed.at) < 24 * 60 * 60 * 1000;
+        if(snoozed && !data.force) return false;
+      }
+      showUpdatePopup(data);
+      return true;
+    }
+    if(opts.manual) toast(`You’re up to date — v${inst} is the latest version`);
+    return false;
+  }catch(e){
+    maybeShowWhatsNew(null);
+    if(opts.manual) toast('Couldn’t check for updates right now (offline, or opened as a local file)');
+    return false;
+  }finally{
+    updateCheckInFlight = false;
+  }
+}
+async function applyUpdate(){
+  const data = pendingUpdateData;
+  const latest = data && (data.latest || data.version);
+  if(!latest) return;
+  const nowBtn = $('#updateNowBtn'), laterBtn = $('#updateLaterBtn');
+  nowBtn.disabled = true; nowBtn.textContent = 'Updating…';
+  laterBtn.disabled = true;
+  $('#updateProgress').hidden = false;
+  storeSet(KEY_APPLIED, latest);
+  try{ if(waitingWorker) waitingWorker.postMessage({ type:'SKIP_WAITING' }); }catch(e){}
+  try{
+    if('serviceWorker' in navigator){
+      const reg = await navigator.serviceWorker.getRegistration();
+      if(reg) await reg.unregister();
+    }
+    if('caches' in window){
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k)));
+    }
+  }catch(e){}
+  await new Promise(r => setTimeout(r, 700));
+  const url = new URL(window.location.href);
+  url.searchParams.set('v', latest);
+  window.location.href = url.toString();
+}
+$('#updateNowBtn').addEventListener('click', applyUpdate);
+$('#updateLaterBtn').addEventListener('click', dismissUpdatePopup);
+$('#updateModal').querySelector('[data-dismiss-update]').addEventListener('click', ()=>{
+  if(pendingUpdateData && pendingUpdateData.force) return;
+  dismissUpdatePopup();
+});
+$('#whatsNewCloseBtn').addEventListener('click', ()=>{ $('#whatsNewModal').hidden = true; });
+$('#whatsNewModal').querySelector('[data-close-whatsnew]').addEventListener('click', ()=>{ $('#whatsNewModal').hidden = true; });
+document.querySelectorAll('.check-updates-btn').forEach(b =>
+  b.addEventListener('click', ()=> checkForUpdates({ manual: true })));
+
+function scheduleAutoUpdateChecks(){
+  setTimeout(()=> checkForUpdates(), 1500);
+  setInterval(()=>{
+    if(document.hidden) return;
+    checkForUpdates();
+    if(swRegistration && swRegistration.update) swRegistration.update().catch(()=>{});
+  }, UPDATE_CHECK_MS);
+  const maybeAuto = ()=>{ if(Date.now() - lastUpdateCheckAt > 60000) checkForUpdates(); };
+  document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) maybeAuto(); });
+  window.addEventListener('focus', maybeAuto);
+}
+function registerServiceWorker(){
+  if(!('serviceWorker' in navigator) || !/^https?:/.test(window.location.protocol)) return;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    swRegistration = reg;
+    if(reg.waiting && navigator.serviceWorker.controller) waitingWorker = reg.waiting;
+    reg.addEventListener('updatefound', ()=>{
+      const nw = reg.installing; if(!nw) return;
+      nw.addEventListener('statechange', ()=>{
+        if(nw.state === 'installed' && navigator.serviceWorker.controller){
+          waitingWorker = nw;
+          if(pendingUpdateData) showUpdatePopup(pendingUpdateData);
+          else checkForUpdates();
+        }
+      });
+    });
+  }).catch(()=>{});
+}
+
+/* ================= Lazy CDN helpers (PDF + OCR) ================= */
+function loadScript(src){
+  return new Promise((res, rej)=>{
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error('script load failed: ' + src));
+    document.head.appendChild(s);
+  });
+}
+let pdfJsPromise = null;
+function ensurePdfJs(){
+  if(window.pdfjsLib){
+    try{
+      if(window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc)
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }catch(e){}
+    return Promise.resolve(window.pdfjsLib);
+  }
+  if(!pdfJsPromise){
+    pdfJsPromise = loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js')
+      .then(()=> ensurePdfJs())
+      .catch(e =>{ pdfJsPromise = null; throw e; });
+  }
+  return pdfJsPromise;
+}
+let tesseractPromise = null;
+function ensureTesseract(){
+  if(window.Tesseract) return Promise.resolve(window.Tesseract);
+  if(!tesseractPromise){
+    tesseractPromise = loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js')
+      .then(()=> window.Tesseract || Promise.reject(new Error('Tesseract missing')))
+      .catch(e =>{ tesseractPromise = null; throw e; });
+  }
+  return tesseractPromise;
+}
+function readArrayBuffer(blob){
+  if(blob.arrayBuffer) return blob.arrayBuffer();
+  return new Promise((res, rej)=>{
+    const r = new FileReader();
+    r.onload = ()=> res(r.result); r.onerror = rej; r.readAsArrayBuffer(blob);
+  });
+}
+
+/* ================= PDF import (pages become writable pages) ================= */
+const PDF_MAX_PAGES = 20;
+async function importPdfFile(file, mode){
+  let pdfjs;
+  try{
+    pdfjs = await ensurePdfJs();
+  }catch(e){
+    toast('PDF engine load nahi hua (internet chahiye) — file attach kar di hai');
+    importOtherFile(file, mode);
+    return;
+  }
+  try{
+    toast(`PDF khul raha hai: ${file.name}`);
+    const buf = await readArrayBuffer(file);
+    const doc = await pdfjs.getDocument({ data: buf }).promise;
+    const total = doc.numPages;
+    const limit = Math.min(total, PDF_MAX_PAGES);
+    const pages = [];
+    for(let i = 1; i <= limit; i++){
+      toast(`PDF import ho raha hai… page ${i} / ${limit}`);
+      const page = await doc.getPage(i);
+      const vp1 = page.getViewport({ scale: 1 });
+      let scale = 1128 / vp1.width;
+      if(vp1.height * scale > 1620) scale = 1620 / vp1.height;
+      const vp = page.getViewport({ scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const w = canvas.width, h = canvas.height;
+      pages.push(makePage('blank', [{
+        type:'image', id:uid(), src: canvas.toDataURL('image/jpeg', 0.82),
+        x: Math.round((PAGE_W - w) / 2), y: Math.round((PAGE_H - h) / 2), w, h
+      }]));
+    }
+    pages.forEach((p, i) => p.name = `Page ${i + 1}`);
+    if(!pages.length) throw new Error('no pages');
+    const suffix = total > limit ? ` (pehle ${limit} page, total ${total} hai)` : '';
+    if(mode === 'attach-page' && state){
+      const insertAt = state.current + 1;
+      state.pages.splice(insertAt, 0, ...pages);
+      switchPage(insertAt);
+      toast(`PDF ke ${limit} page attach ho gaye${suffix} — unpar likho!`);
+    } else {
+      createAndOpen(blankNote('file', {
+        name: file.name.replace(/\.[^.]+$/, '') || 'PDF note',
+        paper:'blank', color:'#232946', pages
+      }));
+      toast(`PDF import ho gaya${suffix} — likhna shuru karo`);
+    }
+  }catch(e){
+    console.error(e);
+    toast('PDF padh nahi paya — file attach kar di hai');
+    importOtherFile(file, mode);
+  }
+}
+
+/* ================= Lasso ================= */
+let selectedObjects = [];
+let lassoActive = null;
+const HANDLE_SIZE = 38;
+
+function objectBBox(o){
+  if(o.type === 'stroke'){
+    if(!o.points || !o.points.length) return null;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for(const p of o.points){
+      if(p.x < x1) x1 = p.x; if(p.y < y1) y1 = p.y;
+      if(p.x > x2) x2 = p.x; if(p.y > y2) y2 = p.y;
+    }
+    const pad = 16;
+    return { x: x1 - pad, y: y1 - pad, w: (x2 - x1) + pad * 2, h: (y2 - y1) + pad * 2 };
+  }
+  if(o.type === 'text'){
+    measureText(o);
+    return { x: o.x - 6, y: o.y - o.fontSize - 6, w: Math.max(40, o.w || 320) + 12, h: Math.max(o.fontSize, o.h || o.fontSize) + 16 };
+  }
+  if(o.type === 'image') return { x: o.x, y: o.y, w: o.w, h: o.h };
+  return null;
+}
+function groupBBox(objs){
+  let g = null;
+  for(const o of objs){
+    const b = objectBBox(o); if(!b) continue;
+    if(!g) g = { ...b };
+    else{
+      const x2 = Math.max(g.x + g.w, b.x + b.w), y2 = Math.max(g.y + g.h, b.y + b.h);
+      g.x = Math.min(g.x, b.x); g.y = Math.min(g.y, b.y);
+      g.w = x2 - g.x; g.h = y2 - g.y;
+    }
+  }
+  return g;
+}
+function pointInRect(pos, r, expand){
+  expand = expand || 0;
+  return pos.x >= r.x - expand && pos.x <= r.x + r.w + expand && pos.y >= r.y - expand && pos.y <= r.y + r.h + expand;
+}
+function pointInPolygon(pos, poly){
+  let inside = false;
+  for(let i = 0, j = poly.length - 1; i < poly.length; j = i++){
+    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+    const hit = ((yi > pos.y) !== (yj > pos.y)) && (pos.x < (xj - xi) * (pos.y - yi) / (yj - yi) + xi);
+    if(hit) inside = !inside;
+  }
+  return inside;
+}
+function handleRect(g){
+  return { x: g.x + g.w - HANDLE_SIZE / 2, y: g.y + g.h - HANDLE_SIZE / 2, w: HANDLE_SIZE, h: HANDLE_SIZE };
+}
+function clearLassoOverlay(){
+  if(!lassoCtx || !lassoCanvas) return;
+  lassoCtx.save();
+  lassoCtx.setTransform(1, 0, 0, 1, 0, 0);
+  lassoCtx.clearRect(0, 0, lassoCanvas.width, lassoCanvas.height);
+  lassoCtx.restore();
+}
+function updateSelectionBar(){
+  const bar = $('#selectionBar'); if(!bar) return;
+  bar.hidden = !selectedObjects.length;
+  if(selectedObjects.length) $('#selectionInfo').textContent = `${selectedObjects.length} selected`;
+}
+function clearSelection(){
+  selectedObjects = [];
+  updateSelectionBar();
+  clearLassoOverlay();
+}
+function setSelection(objs){
+  selectedObjects = objs || [];
+  updateSelectionBar();
+  drawSelectionOverlay();
+}
+function drawSelectionOverlay(){
+  if(!lassoCtx) return;
+  lassoCtx.save();
+  lassoCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
+  lassoCtx.clearRect(0, 0, PAGE_W, PAGE_H);
+  if(lassoActive && lassoActive.mode === 'draw' && lassoActive.path.length){
+    const path = lassoActive.path;
+    lassoCtx.beginPath();
+    lassoCtx.moveTo(path[0].x, path[0].y);
+    for(let i = 1; i < path.length; i++) lassoCtx.lineTo(path[i].x, path[i].y);
+    if(path.length > 2) lassoCtx.closePath();
+    lassoCtx.setLineDash([16, 11]);
+    lassoCtx.lineWidth = 3.5;
+    lassoCtx.strokeStyle = '#5b8cff';
+    lassoCtx.stroke();
+    if(path.length > 2){
+      lassoCtx.fillStyle = 'rgba(91,140,255,.08)';
+      lassoCtx.fill();
+    }
+  }
+  if(selectedObjects.length){
+    const g = groupBBox(selectedObjects);
+    if(g){
+      lassoCtx.setLineDash([16, 11]);
+      lassoCtx.lineWidth = 3.5;
+      lassoCtx.strokeStyle = '#5b8cff';
+      lassoCtx.fillStyle = 'rgba(91,140,255,.07)';
+      lassoCtx.beginPath();
+      if(lassoCtx.roundRect) lassoCtx.roundRect(g.x, g.y, g.w, g.h, 14);
+      else lassoCtx.rect(g.x, g.y, g.w, g.h);
+      lassoCtx.fill(); lassoCtx.stroke();
+      lassoCtx.setLineDash([]);
+      const hr = handleRect(g);
+      lassoCtx.fillStyle = '#ffffff';
+      lassoCtx.strokeStyle = '#5b8cff';
+      lassoCtx.lineWidth = 3;
+      lassoCtx.beginPath();
+      if(lassoCtx.roundRect) lassoCtx.roundRect(hr.x, hr.y, hr.w, hr.h, 8);
+      else lassoCtx.rect(hr.x, hr.y, hr.w, hr.h);
+      lassoCtx.fill(); lassoCtx.stroke();
+    }
+  }
+  lassoCtx.restore();
+}
+function snapshotObjects(objs){ return JSON.parse(JSON.stringify(objs)); }
+function shiftObject(o, dx, dy){
+  if(o.type === 'stroke') o.points.forEach(p =>{ p.x += dx; p.y += dy; });
+  else if(o.type === 'text' || o.type === 'image'){ o.x += dx; o.y += dy; }
+}
+function transformFromBase(obj, base, dx, dy, scale, anchor){
+  if(obj.type === 'stroke'){
+    obj.points = base.points.map(p => ({
+      x: anchor.x + (p.x - anchor.x) * scale + dx,
+      y: anchor.y + (p.y - anchor.y) * scale + dy,
+      p: p.p, tiltX: p.tiltX, tiltY: p.tiltY
+    }));
+  } else if(obj.type === 'text'){
+    obj.x = anchor.x + (base.x - anchor.x) * scale + dx;
+    obj.y = anchor.y + (base.y - anchor.y) * scale + dy;
+    obj.fontSize = base.fontSize * scale;
+    measureText(obj);
+  } else if(obj.type === 'image'){
+    obj.x = anchor.x + (base.x - anchor.x) * scale + dx;
+    obj.y = anchor.y + (base.y - anchor.y) * scale + dy;
+    obj.w = base.w * scale;
+    obj.h = base.h * scale;
+  }
+}
+function handleLassoDown(e){
+  if(editingEl) closeTextEditor(false);
+  const pos = pointFromEvent(e);
+  const base = { pointerId: e.pointerId, startPos: pos, moved: false, before: null, anchor: null };
+  if(selectedObjects.length){
+    const g = groupBBox(selectedObjects);
+    if(g && pointInRect(pos, handleRect(g), 10)){
+      lassoActive = { ...base, mode: 'resize', before: snapshotObjects(selectedObjects), anchor: { x: g.x, y: g.y } };
+      return;
+    }
+    if(g && pointInRect(pos, g, 8)){
+      lassoActive = { ...base, mode: 'move', before: snapshotObjects(selectedObjects), anchor: { x: 0, y: 0 } };
+      return;
+    }
+    clearSelection();
+  }
+  lassoActive = { ...base, mode: 'draw', path: [pos] };
+  drawSelectionOverlay();
+}
+function handleLassoMove(e){
+  if(!lassoActive) return;
+  const pos = pointFromEvent(e);
+  const a = lassoActive;
+  if(a.mode === 'draw'){
+    const last = a.path[a.path.length - 1];
+    if(Math.hypot(pos.x - last.x, pos.y - last.y) > 2) a.path.push(pos);
+    drawSelectionOverlay();
+    return;
+  }
+  if(a.mode === 'move'){
+    const dx = pos.x - a.startPos.x, dy = pos.y - a.startPos.y;
+    if(Math.abs(dx) > 1 || Math.abs(dy) > 1) a.moved = true;
+    selectedObjects.forEach((obj, i) => transformFromBase(obj, a.before[i], dx, dy, 1, a.anchor));
+  } else if(a.mode === 'resize'){
+    const anchor = a.anchor;
+    const gb = groupBBox(a.before);
+    const startW = Math.max(24, (gb ? gb.x + gb.w : anchor.x + 24) - anchor.x);
+    let scale = (pos.x - anchor.x) / startW;
+    scale = Math.min(3.5, Math.max(0.15, scale));
+    if(Math.abs(scale - 1) > 0.01) a.moved = true;
+    selectedObjects.forEach((obj, i) => transformFromBase(obj, a.before[i], 0, 0, scale, anchor));
+  }
+  redrawInk();
+  drawSelectionOverlay();
+}
+function finishLassoDrag(){
+  const a = lassoActive;
+  if(!a) return;
+  lassoActive = null;
+  if(a.mode === 'draw'){
+    const path = a.path;
+    if(path.length > 2){
+      const sel = curPage().objects.filter(o => {
+        if(o.type === 'stroke') return o.points.some(p => pointInPolygon(p, path));
+        const b = objectBBox(o); if(!b) return false;
+        const corners = [
+          { x: b.x, y: b.y }, { x: b.x + b.w, y: b.y },
+          { x: b.x, y: b.y + b.h }, { x: b.x + b.w, y: b.y + b.h },
+          { x: b.x + b.w / 2, y: b.y + b.h / 2 }
+        ];
+        return corners.some(c => pointInPolygon(c, path));
+      });
+      setSelection(sel);
+      if(sel.length) toast(`${sel.length} selected — drag to move, corner dot to resize`);
+      return;
+    }
+    drawSelectionOverlay();
+    return;
+  }
+  if(a.moved){
+    pushHistory({ kind: 'replace', pageId: curPage().id, before: a.before, after: snapshotObjects(selectedObjects) });
+    scheduleSave(); renderPageListSoon();
+  }
+  drawSelectionOverlay();
+}
+function cancelLassoDrag(){
+  if(!lassoActive) return;
+  lassoActive = null;
+  drawSelectionOverlay();
+}
+function deleteSelection(){
+  if(!selectedObjects.length || !state) return;
+  const pg = curPage();
+  const items = selectedObjects
+    .map(obj => ({ obj, index: pg.objects.indexOf(obj) }))
+    .filter(it => it.index > -1)
+    .sort((x, y) => x.index - y.index);
+  if(!items.length) return;
+  pushHistory({ kind: 'remove', pageId: pg.id, items });
+  items.forEach(it => removeObject(pg.id, it.obj));
+  clearSelection();
+  redrawInk(); scheduleSave(); renderPageListSoon();
+  toast('Selection deleted — Ctrl+Z se wapas aayega');
+}
+function duplicateSelection(){
+  if(!selectedObjects.length || !state) return;
+  const pg = curPage();
+  const clones = snapshotObjects(selectedObjects);
+  clones.forEach(c =>{ c.id = uid(); shiftObject(c, 40, 40); });
+  const start = pg.objects.length;
+  clones.forEach(c => pg.objects.push(c));
+  pushHistory({ kind: 'addMany', pageId: pg.id, items: clones.map((obj, i) => ({ obj, index: start + i })) });
+  redrawInk(); scheduleSave(); renderPageListSoon();
+  setSelection(clones);
+  toast('Duplicate ban gaya');
+}
+$('#selectionDelete').addEventListener('click', deleteSelection);
+$('#selectionDuplicate').addEventListener('click', duplicateSelection);
+$('#selectionDone').addEventListener('click', clearSelection);
+
+/* ================= OCR: handwriting -> typed text ================= */
+let ocrRunning = false, ocrCancelled = false, ocrInsertPos = null;
+function buildOCRImage(objects){
+  const c = document.createElement('canvas');
+  c.width = PAGE_W * 2; c.height = PAGE_H * 2;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
+  x.scale(2, 2);
+  x.lineCap = 'round'; x.lineJoin = 'round'; x.strokeStyle = '#000000';
+  for(const o of objects){
+    if(o.type !== 'stroke' || o.tool === 'eraser') continue;
+    for(let i = 1; i < o.points.length; i++){
+      const a = o.points[i - 1], b = o.points[i];
+      x.lineWidth = Math.max(2, widthAt(o, ((a.p || 0) + (b.p || 0)) / 2, a));
+      x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke();
+    }
+    if(o.points.length === 1){
+      x.beginPath();
+      x.arc(o.points[0].x, o.points[0].y, Math.max(2, widthAt(o, o.points[0].p, o.points[0]) / 2), 0, 6.2832);
+      x.fillStyle = '#000000'; x.fill();
+    }
+  }
+  return c;
+}
+function wrapWords(text, perLine){
+  const out = [];
+  text.split('\n').forEach(par => {
+    const words = par.split(/\s+/).filter(Boolean);
+    if(!words.length){ out.push(''); return; }
+    let line = words[0];
+    for(let i = 1; i < words.length; i++){
+      if((line + ' ' + words[i]).length > perLine){ out.push(line); line = words[i]; }
+      else line += ' ' + words[i];
+    }
+    out.push(line);
+  });
+  return out.join('\n');
+}
+function openOCRModal(){
+  $('#ocrResult').value = '';
+  $('#ocrInsertBtn').disabled = true;
+  $('#ocrStatus').textContent = 'Selected handwriting read hoga yahan. Pehli baar language model download hoga (internet chahiye).';
+  $('#ocrProgressWrap').hidden = true;
+  $('#ocrProgressBar').style.width = '4%';
+  $('#ocrModal').hidden = false;
+}
+function closeOCRModal(){
+  if(ocrRunning) ocrCancelled = true;
+  $('#ocrModal').hidden = true;
+}
+async function runOCR(){
+  if(!state || ocrRunning) return;
+  const targets = selectedObjects.filter(o => o.type === 'stroke' && o.tool !== 'eraser');
+  if(!targets.length){
+    toast('Pehle Lasso se handwriting circle karo — ya ⋯ menu se pura page recognize karo');
+    return;
+  }
+  ocrRunning = true; ocrCancelled = false;
+  const btn = $('#ocrRunBtn'), bar = $('#ocrProgressBar'), status = $('#ocrStatus');
+  btn.disabled = true;
+  $('#ocrProgressWrap').hidden = false;
+  bar.style.width = '5%';
+  status.textContent = 'OCR engine load ho raha hai…';
+  try{
+    const T = await ensureTesseract();
+    if(ocrCancelled){ status.textContent = 'Cancelled.'; return; }
+    status.textContent = 'Padh raha hai… pehli baar language download mein time lagega.';
+    const img = buildOCRImage(targets);
+    const lang = $('#ocrLangSelect').value || 'eng';
+    const { data } = await T.recognize(img, lang, {
+      logger: m => {
+        if(ocrCancelled) return;
+        if(m.status === 'recognizing text' && m.progress != null){
+          const pct = Math.round(m.progress * 100);
+          bar.style.width = pct + '%';
+          status.textContent = `Padh raha hai… ${pct}%`;
+        } else if(m.status === 'loading language traineddata'){
+          status.textContent = 'Language model download ho raha hai…';
+        }
+      }
+    });
+    if(ocrCancelled){ status.textContent = 'Cancelled.'; return; }
+    const text = (data.text || '').trim();
+    $('#ocrResult').value = text;
+    $('#ocrInsertBtn').disabled = !text;
+    bar.style.width = '100%';
+    status.textContent = text
+      ? 'Ho gaya — text edit karke Insert dabao, page par typed text banega.'
+      : 'Kuch padh nahi paya. Saaf aur badi writing select karke dobara Recognize dabao.';
+    const g = groupBBox(targets);
+    ocrInsertPos = g
+      ? { x: Math.min(PAGE_W - 760, Math.max(30, g.x)), y: Math.min(PAGE_H - 140, Math.max(90, g.y + g.h + 90)) }
+      : { x: 100, y: 220 };
+  }catch(e){
+    console.error(e);
+    if(!ocrCancelled)
+      status.textContent = 'OCR fail ho gaya. Pehli baar internet chahiye language model download ke liye — connection check karke dobara Recognize dabao.';
+  }finally{
+    ocrRunning = false;
+    btn.disabled = false;
+    setTimeout(()=>{ if(!ocrRunning) $('#ocrProgressWrap').hidden = true; }, 900);
+  }
+}
+$('#selectionOCR').addEventListener('click', ()=>{
+  if(!selectedObjects.filter(o => o.type === 'stroke' && o.tool !== 'eraser').length){
+    toast('Selection mein koi handwriting nahi hai');
+    return;
+  }
+  openOCRModal();
+  runOCR();
+});
+$('#ocrMenuBtn').addEventListener('click', ()=>{
+  const strokes = curPage().objects.filter(o => o.type === 'stroke' && o.tool !== 'eraser');
+  if(!strokes.length){ toast('Is page par koi handwriting nahi mili'); return; }
+  setSelection(strokes);
+  setTool('lasso');
+  openOCRModal();
+  runOCR();
+});
+$('#ocrRunBtn').addEventListener('click', runOCR);
+$('#ocrCloseBtn').addEventListener('click', closeOCRModal);
+$('#ocrModal').querySelector('[data-close-ocr]').addEventListener('click', closeOCRModal);
+$('#ocrCopyBtn').addEventListener('click', async ()=>{
+  const t = $('#ocrResult').value;
+  if(!t){ toast('Copy karne ke liye pehle kuch recognize karo'); return; }
+  try{ await navigator.clipboard.writeText(t); toast('Copied'); }
+  catch(e){ $('#ocrResult').select(); document.execCommand && document.execCommand('copy'); toast('Copied'); }
+});
+$('#ocrInsertBtn').addEventListener('click', ()=>{
+  const text = $('#ocrResult').value.trim();
+  if(!text || !state) return;
+  const pos = ocrInsertPos || { x: 100, y: 220 };
+  const wrapped = wrapWords(text, 42);
+  const o = {
+    type:'text', id: uid(), x: pos.x, y: pos.y, text: wrapped,
+    fontSize: 36, color: curPage().paper === 'dark' ? '#f5f5f5' : '#232946',
+    fontFamily: 'Inter, sans-serif', w: 760, h: 44 * wrapped.split('\n').length
+  };
+  curPage().objects.push(o);
+  measureText(o);
+  pushHistory({ kind:'add', pageId: curPage().id, obj: o, index: curPage().objects.length - 1 });
+  closeOCRModal();
+  redrawInk(); scheduleSave(); renderPageListSoon();
+  toast('Typed text page par insert ho gaya');
+});
+
+/* ---------------- Init ---------------- */
+function setupCanvases(){
+  [paperCanvas, inkCanvas, lassoCanvas].forEach(c => {
+    c.width = PAGE_W * RENDER; c.height = PAGE_H * RENDER;
+    c.style.width = PAGE_W + 'px'; c.style.height = PAGE_H + 'px';
+  });
+}
+
+function init(){
+  setupCanvases();
+  pageStack.style.width = PAGE_W + 'px';
+  pageStack.style.height = PAGE_H + 'px';
+  stage.dataset.tool = 'pen';
+  syncHistoryButtons();
+
+  /* The app opens on the Home library, just like the reference app. */
+  homeView.hidden = false;
+  editorView.hidden = true;
+  document.body.dataset.screen = 'home';
+  updateGreeting();
+  renderFolders();
+  renderNotes();
+
+  /* Auto-update: check the published version now and periodically */
+  const vLabel = $('#appVersionLabel'); if(vLabel) vLabel.textContent = 'v' + APP_VERSION;
+  scheduleAutoUpdateChecks();
+  registerServiceWorker();
+
+  /* Re-measure / re-render once the handwriting font arrives */
+  if(document.fonts?.ready){
+    document.fonts.ready.then(()=>{
+      if(state && !editorView.hidden){
+        state.pages.forEach(p => p.objects.forEach(measureText));
+        redrawInk(); renderPageList();
+      }
+      renderNotes();
+    });
+  }
+
+  let resizeTimer;
+  window.addEventListener('resize', ()=>{
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(()=>{ if(!editorView.hidden) fitPage(); }, 120);
+  });
+}
+
+init();
