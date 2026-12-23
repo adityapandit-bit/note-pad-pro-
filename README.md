@@ -35,7 +35,7 @@ or a mouse/finger.
 
 ## Stylus writing
 
-- **Full-screen writing** — while a note is open, the Android status/navigation bars hide (sticky immersive) and the screen stays awake; toggle **Full screen writing** in Stylus settings (browser falls back to the Fullscreen API)
+- **Full-screen writing** — the Android status/navigation bars hide app-wide (sticky immersive, from boot — Home included) and the screen stays awake while writing; toggle **Full screen writing** in Stylus settings (browser falls back to the Fullscreen API)
 - **4 themes** — Dark (default), White/Light, Ocean and Grape, from the sidebar **Theme** dots or Stylus settings; the choice applies app-wide and survives restarts. Behind everything, three soft colour orbs drift slowly (tinted per theme) — a calm moving background that never sits over the page itself
 - **Smooth motion** — panels, sheets and menus slide on one springy easing curve, note cards glide in staggered, zoom buttons and page switches animate instead of snapping, and hiding the toolbars slides them away; everything settles instantly with `prefers-reduced-motion`
 - **8 pens** — tap the chevron next to the pen button (or the keyboard): Pen (`P`), Ballpoint (`B`, fine steady biro line), Fountain pen (`F`, flex nib — thick downstrokes, thin upstrokes), Pencil (`N`), Brush (`R`, thickens with pressure/tilt and thins when flicked fast), Calligraphy (`C`, broad-edge nib — thick across the edge, hairlines along it), Marker (`M`) and Neon glow (`G`, glowing ink)

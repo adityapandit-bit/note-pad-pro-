@@ -1532,11 +1532,11 @@ $('#stylusOnlyToggle').addEventListener('change', e => { state.settings.stylusOn
 $('#smoothToggle').addEventListener('change', e => { state.settings.smooth = e.target.checked; scheduleSave(); });
 const fsToggleEl = $('#fsToggle');
 if(fsToggleEl) fsToggleEl.addEventListener('change', e => {
-  if(!state) return;
-  state.settings.fullscreen = e.target.checked;
-  scheduleSave();
-  if(e.target.checked) enterImmersive(true); else exitImmersive();
-  toast(e.target.checked ? 'Full screen writing on — status bars hidden' : 'Full screen writing off');
+  const on = e.target.checked;
+  try{ localStorage.setItem('np_fullscreen', on ? '1' : '0'); }catch(err){}
+  if(state){ state.settings.fullscreen = on; scheduleSave(); }
+  if(on) enterImmersive(true); else exitImmersive();
+  toast(on ? 'Full screen on — top/bottom bars hidden everywhere' : 'Full screen off');
 });
 
 /* ---------------- Themes (dark / light / ocean / grape) ---------------- */
@@ -1721,9 +1721,12 @@ function releaseWakeLock(){
   try{ if(wakeLock) wakeLock.release(); }catch(e){}
   wakeLock = null;
 }
+function fsEnabled(){
+  try{ return localStorage.getItem('np_fullscreen') !== '0'; }catch(e){ return true; }
+}
 function enterImmersive(force){
-  if(!state) return;
-  if(!force && state.settings.fullscreen === false) return;
+  if(!state && !force) return;
+  if(!force && !fsEnabled()) return;
   immersiveOn = true;
   if(!nativeImmersive(true)){
     try{
@@ -1745,11 +1748,17 @@ function exitImmersive(){
   releaseWakeLock();
 }
 document.addEventListener('visibilitychange', ()=>{
-  if(!document.hidden && immersiveOn) acquireWakeLock();
+  if(!document.hidden && immersiveOn && !editorView.hidden) acquireWakeLock();
 });
+/* Full screen is app-wide by default: hide the bars right at boot (Home
+   included), not just inside the editor. The toggle above and the More
+   menu button switch the global preference. */
+if(fsEnabled()){ immersiveOn = true; nativeImmersive(true); }
 $('#fullscreenBtn').addEventListener('click', ()=>{
-  if(document.fullscreenElement || immersiveOn) exitImmersive();
-  else enterImmersive(true);
+  const on = !fsEnabled();
+  try{ localStorage.setItem('np_fullscreen', on ? '1' : '0'); }catch(err){}
+  const t = $('#fsToggle'); if(t) t.checked = on;
+  if(on) enterImmersive(true); else exitImmersive();
 });
 document.addEventListener('fullscreenchange', ()=> setTimeout(fitPage, 60));
 
@@ -2040,7 +2049,7 @@ function enterEditor(){
   $('#palmToggle').checked = !!s.palm;
   $('#stylusOnlyToggle').checked = !!s.stylusOnly;
   $('#smoothToggle').checked = !!s.smooth;
-  const fsT = $('#fsToggle'); if(fsT) fsT.checked = s.fullscreen !== false;
+  const fsT = $('#fsToggle'); if(fsT) fsT.checked = fsEnabled();
   syncPressureUI();
   setTool(s.tool || 'pen');
   setColor(s.color || '#f5f5f5');
@@ -2070,7 +2079,7 @@ function openNote(id){
 function exitToHome(){
   if(editingEl) closeTextEditor(false);
   flushSave();
-  exitImmersive();
+  if(!fsEnabled()) exitImmersive();   // bars stay hidden on Home when full screen is on
   editorView.hidden = true; homeView.hidden = false;
   document.body.dataset.screen = 'home';
   document.body.classList.remove('focus','tools-hidden','panel-open');
@@ -3116,7 +3125,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.9';
+const APP_VERSION = '2.1.10';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';

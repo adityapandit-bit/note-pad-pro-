@@ -1,10 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it + update.json to the v2.1.9
+# Java + the Android SDK) and attaches it + update.json to the v2.1.10
 # GitHub Release. Installed apps poll update.json (via releases/latest)
 # and self-update from the popup:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.9
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.10
 
 on:
   push:
@@ -81,18 +81,18 @@ jobs:
           python3 scripts/make-update-json.py NotePad-Pro.apk update.json
           cat update.json
 
-      - name: Attach APK to the v2.1.9 release
+      - name: Attach APK to the v2.1.10 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.9
+          tag_name: v2.1.10
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.9 — Moving background + buttery-smooth motion everywhere
+          name: NotePad Pro v2.1.10 — Full screen everywhere (Home included)
           body: |
-            NotePad Pro v2.1.9 (debug-signed APK for sideload installation)
+            NotePad Pro v2.1.10 (debug-signed APK for sideload installation)
 
             New in this release:
-            - Moving background: slow drifting colour orbs behind the app, tinted per theme (Ocean flows teal-blue, Grape floats purple-pink)
-            - Smooth motion everywhere: springy panels, sheets and menus, cards that glide in staggered, animated zoom buttons, fading page switches and sliding toolbar hide/show
+            - Full screen everywhere: the top status bar and bottom navigation bar now stay hidden on Home too, not just inside notes (swipe from an edge to peek, they fade back)
+            - The Full screen writing toggle now controls the whole app and remembers your choice
 
             - Class 10 Pre-Board 2026 syllabus pre-loaded and organised subject-wise in exam-date order (Maths 24 Dec → AI/PAT 5 Jan)
             - English, Hindi, Sanskrit, Science, Social Science, AI and PAT chapters & topics ready to tick off

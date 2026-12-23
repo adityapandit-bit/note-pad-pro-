@@ -1,5 +1,5 @@
 {
-  "latest": "2.1.9",
+  "latest": "2.1.10",
   "force": false,
   "releases": {
     "2.0.0": {
@@ -84,6 +84,12 @@
         "Moving background: theme ke rang ke ghumte soft orbs poori app ke peeche dheere-dheere tairte hain — Ocean me neela-teal, Grape me purple-pink",
         "Har moving cheez smooth: panels, sheets, menus spring easing par slide hote hain; note cards ek-ek karke glide-in karte hain",
         "Zoom buttons ab animate hote hain, page switch par soft fade, toolbar hide/show bhi slide ke saath"
+      ]
+    },
+    "2.1.10": {
+      "notes": [
+        "Full screen ab poori app par: Home par bhi upar-neeche wali pattiyan gayab — app khulte hi immersive, bars sirf edge se swipe pe pal bhar dikhte hain",
+        "Full screen writing toggle ab global hai aur yaad rehta hai (pehle note-wise tha)"
       ]
     }
   }
