@@ -1,10 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it + update.json to the v2.1.8
+# Java + the Android SDK) and attaches it + update.json to the v2.1.9
 # GitHub Release. Installed apps poll update.json (via releases/latest)
 # and self-update from the popup:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.8
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.9
 
 on:
   push:
@@ -81,19 +81,18 @@ jobs:
           python3 scripts/make-update-json.py NotePad-Pro.apk update.json
           cat update.json
 
-      - name: Attach APK to the v2.1.8 release
+      - name: Attach APK to the v2.1.9 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.8
+          tag_name: v2.1.9
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.8 — Full-screen writing + White/Ocean/Grape themes
+          name: NotePad Pro v2.1.9 — Moving background + buttery-smooth motion everywhere
           body: |
-            NotePad Pro v2.1.8 (debug-signed APK for sideload installation)
+            NotePad Pro v2.1.9 (debug-signed APK for sideload installation)
 
             New in this release:
-            - Full-screen writing: status/navigation bars hide while a note is open and the screen stays awake (toggle in Stylus settings)
-            - 4 app themes: Dark, White/Light, Ocean, Grape — pick from the sidebar Theme dots or Stylus settings
-            - Light theme repaints glass bars, cards and menus in white
+            - Moving background: slow drifting colour orbs behind the app, tinted per theme (Ocean flows teal-blue, Grape floats purple-pink)
+            - Smooth motion everywhere: springy panels, sheets and menus, cards that glide in staggered, animated zoom buttons, fading page switches and sliding toolbar hide/show
 
             - Class 10 Pre-Board 2026 syllabus pre-loaded and organised subject-wise in exam-date order (Maths 24 Dec → AI/PAT 5 Jan)
             - English, Hindi, Sanskrit, Science, Social Science, AI and PAT chapters & topics ready to tick off

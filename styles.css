@@ -487,7 +487,10 @@ body.side-collapsed .side-backup{display:none}
   background:rgba(26,27,33,.92);border:1px solid #35363f;color:#dfe1e7;
   font-size:12.5px;font-weight:600;padding:9px 16px;border-radius:999px;
 }
-body.tools-hidden #toolbar,body.tools-hidden #toolOptions,body.tools-hidden #editorTopLeft{display:none}
+body.tools-hidden #toolbar{transform:translateX(-50%) translateY(-18px);opacity:0;pointer-events:none}
+body.tools-hidden #toolOptions{transform:translateX(-50%) translateY(-18px);opacity:0;pointer-events:none}
+body.tools-hidden #editorTopLeft{transform:translateX(-18px);opacity:0;pointer-events:none}
+#toolbar,#toolOptions,#editorTopLeft{transition:opacity .22s ease,transform .24s cubic-bezier(.22,1,.36,1)}
 
 /* bottom bar */
 #bottomBar{
@@ -1216,3 +1219,65 @@ html[data-theme='light'] .switch{background:var(--line-2)}
 }
 .theme-setting small{display:block;color:var(--faint);font-size:11.5px;font-weight:400;margin-top:2px;line-height:1.35}
 body.side-collapsed #sideNav .theme-row{display:none}
+
+/* ================= MOVING BACKGROUND + SMOOTH MOTION =================
+   Slow, blurred colour orbs drift behind everything (GPU-cheap
+   transform animation, theme-tinted), and every panel/card/page that
+   moves now does so on one shared springy easing curve. */
+:root{
+  --orb1:#2b4bd8; --orb2:#7c3fa0; --orb3:#8a5f14; --orb-op:.42;
+}
+:root[data-theme='light']{--orb1:#b9d0ff; --orb2:#e6ccff; --orb3:#ffe6b0; --orb-op:.75}
+:root[data-theme='ocean']{--orb1:#0b6fa8; --orb2:#0aa5a0; --orb3:#1e50c8; --orb-op:.5}
+:root[data-theme='grape']{--orb1:#6d28d9; --orb2:#c02678; --orb3:#9333ea; --orb-op:.5}
+.bg-orbs{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.bg-orbs i{position:absolute;border-radius:50%;filter:blur(72px);opacity:var(--orb-op);will-change:transform}
+.bg-orbs i:nth-child(1){width:520px;height:520px;background:var(--orb1);top:-150px;left:-130px;animation:orbFloat1 22s ease-in-out infinite alternate}
+.bg-orbs i:nth-child(2){width:620px;height:620px;background:var(--orb2);top:16%;right:-200px;animation:orbFloat2 27s ease-in-out infinite alternate}
+.bg-orbs i:nth-child(3){width:440px;height:440px;background:var(--orb3);bottom:-170px;left:30%;animation:orbFloat3 19s ease-in-out infinite alternate}
+@keyframes orbFloat1{from{transform:translate(0,0) scale(1)}to{transform:translate(130px,80px) scale(1.16)}}
+@keyframes orbFloat2{from{transform:translate(0,0) scale(1.12)}to{transform:translate(-110px,100px) scale(.92)}}
+@keyframes orbFloat3{from{transform:translate(0,0) scale(1)}to{transform:translate(100px,-80px) scale(1.22)}}
+#homeView,#editorView{position:relative;z-index:1}
+
+/* springy easing everywhere things move */
+#sideNav{transition:width .3s cubic-bezier(.22,1,.36,1),flex-basis .3s cubic-bezier(.22,1,.36,1)}
+@media (max-width:900px){#pagesPanel{transition:transform .3s cubic-bezier(.22,1,.36,1)}}
+@media (max-width:760px){#sideNav{transition:transform .3s cubic-bezier(.22,1,.36,1)}}
+#pagesPanel{animation:panelIn .28s cubic-bezier(.22,1,.36,1)}
+@keyframes panelIn{from{opacity:.35;transform:translateX(-14px)}to{opacity:1;transform:translateX(0)}}
+.modal-card{animation:pop .24s cubic-bezier(.34,1.4,.64,1)}
+.sheet-card{animation:sheetUp .34s cubic-bezier(.22,1,.36,1)}
+@keyframes sheetUp{from{transform:translate(-50%,30px);opacity:.5}to{transform:translate(-50%,0);opacity:1}}
+.flyout{animation:flyoutIn .2s cubic-bezier(.34,1.4,.64,1)}
+
+/* cards glide in (staggered first dozen), then hover as usual */
+.note-card,.syl-card{animation:cardIn .38s cubic-bezier(.22,1,.36,1) backwards}
+@keyframes cardIn{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+#notesGrid .note-card:nth-child(1){animation-delay:0ms}
+#notesGrid .note-card:nth-child(2){animation-delay:35ms}
+#notesGrid .note-card:nth-child(3){animation-delay:70ms}
+#notesGrid .note-card:nth-child(4){animation-delay:105ms}
+#notesGrid .note-card:nth-child(5){animation-delay:140ms}
+#notesGrid .note-card:nth-child(6){animation-delay:175ms}
+#notesGrid .note-card:nth-child(7){animation-delay:210ms}
+#notesGrid .note-card:nth-child(8){animation-delay:245ms}
+#notesGrid .note-card:nth-child(9){animation-delay:280ms}
+#notesGrid .note-card:nth-child(10){animation-delay:315ms}
+#notesGrid .note-card:nth-child(11){animation-delay:350ms}
+#notesGrid .note-card:nth-child(12){animation-delay:385ms}
+
+/* programmatic zoom + page switches glide instead of snapping */
+#pageStack.vp-anim{transition:transform .21s cubic-bezier(.22,1,.36,1)}
+#pageStack.page-in{animation:pageIn .22s ease}
+@keyframes pageIn{from{opacity:.35}to{opacity:1}}
+
+/* theme switches cross-fade like a sky change */
+body{transition:background-color .35s ease}
+#sideNav,#pagesPanel,.modal-card,.sheet-card{transition:background-color .3s ease,border-color .3s ease}
+.note-card,.create-card{transition:transform .16s ease,border-color .3s ease,background-color .3s ease,box-shadow .16s ease}
+
+@media (prefers-reduced-motion:reduce){
+  .bg-orbs i{animation:none}
+  .note-card,.syl-card,#pagesPanel,.sheet-card,.modal-card,.flyout,#pageStack.page-in{animation:none}
+}

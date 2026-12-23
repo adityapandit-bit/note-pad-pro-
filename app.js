@@ -1376,6 +1376,11 @@ function renderPageList(){
 function switchPage(idx){
   if(editingEl) closeTextEditor(false);
   clearSelection();
+  /* gentle fade so page switches glide instead of snapping */
+  pageStack.classList.remove('page-in');
+  void pageStack.offsetWidth;
+  pageStack.classList.add('page-in');
+  setTimeout(()=> pageStack.classList.remove('page-in'), 260);
   state.current = idx;
   undoStack = []; redoStack = []; syncHistoryButtons();
   redrawPaper(); redrawInk(); renderPageList();
@@ -1793,9 +1798,14 @@ armButton($('#deleteNoteBtn'), 'Tap again to move to Bin', ()=> deleteCurrentNot
 armButton($('#deleteNoteBtn2'), 'Tap again to delete', ()=> deleteCurrentNote());
 
 /* Zoom buttons */
-$('#zoomIn').addEventListener('click', ()=>{ const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1.3); });
-$('#zoomOut').addEventListener('click', ()=>{ const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1/1.3); });
-$('#zoomFit').addEventListener('click', fitPage);
+function animateViewport(){
+  pageStack.classList.add('vp-anim');
+  clearTimeout(pageStack._vpT);
+  pageStack._vpT = setTimeout(()=> pageStack.classList.remove('vp-anim'), 260);
+}
+$('#zoomIn').addEventListener('click', ()=>{ animateViewport(); const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1.3); });
+$('#zoomOut').addEventListener('click', ()=>{ animateViewport(); const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1/1.3); });
+$('#zoomFit').addEventListener('click', ()=>{ animateViewport(); fitPage(); });
 
 /* ---------------- Keyboard ---------------- */
 document.addEventListener('keydown', e => {
@@ -3106,7 +3116,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.8';
+const APP_VERSION = '2.1.9';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
