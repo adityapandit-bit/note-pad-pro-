@@ -139,7 +139,10 @@ The sidebar’s **Syllabus** section keeps one syllabus per subject (like a
 folder for your course): add chapters, add topics under each chapter, tick
 them off as you study, and watch per-subject and overall progress bars fill.
 The sidebar badge shows your overall completion at a glance, and syllabuses
-are saved with the library (and included in backups).
+are saved with the library (and included in backups). A **Class 10 Pre-Board
+2026** syllabus set (Maths, English, Science, Hindi, Sanskrit, Social
+Science, AI, PAT — in exam-date order, with exam-date countdowns) is seeded
+once on first launch; delete a subject and it stays deleted.
 
 ## Auto-update
 

@@ -1,6 +1,6 @@
 {
   "name": "notepad-pro",
-  "version": "2.1.5",
+  "version": "2.1.6",
   "description": "NotePad Pro \u2014 stylus handwriting notes (web + Android via Capacitor)",
   "main": "app.js",
   "scripts": {

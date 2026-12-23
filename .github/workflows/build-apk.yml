@@ -1,10 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it + update.json to the v2.1.5
+# Java + the Android SDK) and attaches it + update.json to the v2.1.6
 # GitHub Release. Installed apps poll update.json (via releases/latest)
 # and self-update from the popup:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.5
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.6
 
 on:
   push:
@@ -81,20 +81,20 @@ jobs:
           python3 scripts/make-update-json.py NotePad-Pro.apk update.json
           cat update.json
 
-      - name: Attach APK to the v2.1.5 release
+      - name: Attach APK to the v2.1.6 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.5
+          tag_name: v2.1.6
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.5 — Syllabus tracker
+          name: NotePad Pro v2.1.6 — Class 10 Pre-Board syllabus loaded
           body: |
-            NotePad Pro v2.1.5 (debug-signed APK for sideload installation)
+            NotePad Pro v2.1.6 (debug-signed APK for sideload installation)
 
-            - New Syllabus section in the sidebar: one syllabus per subject/folder
-            - Add chapters and topics, tick them off while studying, and track progress bars per subject and overall
-            - Syllabus sidebar badge shows your overall completion at a glance
-            - Syllabuses are included in Backup & restore exports
-            - Includes the fresh premium look, pressure sensitivity, all-pages PDF and in-app updates from earlier releases
+            - Class 10 Pre-Board 2026 syllabus pre-loaded and organised subject-wise in exam-date order (Maths 24 Dec → AI/PAT 5 Jan)
+            - English, Hindi, Sanskrit, Science, Social Science, AI and PAT chapters & topics ready to tick off
+            - Maths includes the full standard CBSE Class 10 chapter list
+            - Each subject card shows its exam date with a live countdown
+            - Seeded once only — deleting a subject won't bring it back
 
             Updating: just tap "Update now" in the app's update popup — no manual download needed.
 

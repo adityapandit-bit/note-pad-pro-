@@ -108,6 +108,150 @@ function normalizeSyllabus(s){
   });
   return s;
 }
+/* Class 10 Pre-Board 2026 (Sri Sathya Sai Vidya Vihar, Indore) — seeded
+   once into the Syllabus tracker, ordered by exam date. Maths uses the
+   standard CBSE Class 10 chapter list since the notice says "complete
+   syllabus as per CBSE" without naming chapters. */
+function buildDefaultSyllabuses(){
+  const T = title => ({ id: uid(), title, done: false });
+  const C = (name, topics) => ({ id: uid(), name, topics: topics.map(T) });
+  const S = (name, examDate, chapters) => ({
+    id: uid(), name, examDate: examDate || '', createdAt: Date.now(), updatedAt: Date.now(), chapters
+  });
+  const employability = [
+    'Unit 1 – Communication Skills-II', 'Unit 2 – Self-Management Skills-II',
+    'Unit 3 – ICT Skills-II', 'Unit 4 – Entrepreneurial Skills-II', 'Unit 5 – Green Skills-II'
+  ];
+  return [
+    S('Mathematics', '2026-12-24', [
+      C('Complete CBSE Syllabus', [
+        'Ch 1 – Real Numbers', 'Ch 2 – Polynomials',
+        'Ch 3 – Pair of Linear Equations in Two Variables', 'Ch 4 – Quadratic Equations',
+        'Ch 5 – Arithmetic Progressions', 'Ch 6 – Triangles', 'Ch 7 – Coordinate Geometry',
+        'Ch 8 – Introduction to Trigonometry', 'Ch 9 – Some Applications of Trigonometry',
+        'Ch 10 – Circles', 'Ch 11 – Constructions', 'Ch 12 – Areas Related to Circles',
+        'Ch 13 – Surface Areas and Volumes', 'Ch 14 – Statistics', 'Ch 15 – Probability'
+      ])
+    ]),
+    S('English', '2026-12-26', [
+      C('Reading', ['Reading Comprehension']),
+      C('Grammar', [
+        'Determiners', 'Modals', 'Subject-Verb Agreement', 'Clauses', 'Tenses', 'Reported Speech',
+        'Grammar formats: Gap Filling', 'Grammar formats: Editing/Omission',
+        'Grammar formats: Sentence Transformation', 'Grammar formats: Sentence Reordering'
+      ]),
+      C('Writing Skills', [
+        'Application Writing', 'Formal Letter: Letters to the Editor', 'Formal Letter: Inquiry',
+        'Formal Letter: Placing an Order', 'Formal Letter: Complaint',
+        'Factual Description (Place/Person/Object)', 'Article Writing'
+      ]),
+      C('Literature', [
+        'Two Gentlemen of Verona', "Mrs. Packletide's Tiger", 'The Letter', 'A Shady Plot',
+        'Patol Babu, Film Star', 'Virtually True'
+      ]),
+      C('Drama', ['The Dear Departed', 'Julius Caesar']),
+      C('Poems', [
+        'The Frog and the Nightingale', 'Not Marble, Nor the Gilded Monuments', 'Ozymandias',
+        'The Rime of the Ancient Mariner – Part I and Part II', 'Snake'
+      ]),
+      C('MCB', ['Unit 1', 'Unit 2', 'Unit 3', 'Unit 4', 'Unit 5', 'Unit 6'])
+    ]),
+    S('Science', '2026-12-28', [
+      C('Chemistry', [
+        'Chapter 1 – Chemical Reactions and Equations', 'Chapter 2 – Acids, Bases and Salts',
+        'Chapter 3 – Metals and Non-Metals', 'Chapter 4 – Carbon and Its Compounds'
+      ]),
+      C('Biology', [
+        'Chapter 5 – Life Processes', 'Chapter 6 – Control and Coordination',
+        'Chapter 7 – How Do Organisms Reproduce?', 'Chapter 8 – Heredity', 'Chapter 13 – Our Environment'
+      ]),
+      C('Physics', [
+        'Chapter 9 – Light', 'Chapter 10 – Human Eye and the Colourful World',
+        'Chapter 11 – Electricity', 'Chapter 12 – Magnetic Effects of Electric Current'
+      ])
+    ]),
+    S('Hindi', '2026-12-30', [
+      C('अपठित बोधन', ['अपठित गद्यांश']),
+      C('स्पर्श (गद्य खंड)', [
+        'बड़े भाई साहब', 'डायरी का एक पन्ना', 'तताँरा-वामीरो कथा',
+        'तीसरी कसम के शिल्पकार शैलेन्द्र', 'अब कहाँ दूसरे के दुख से दुखी होने वाले',
+        'पतझर में टूटी पत्तियाँ', 'कारतूस'
+      ]),
+      C('स्पर्श (पद्य खंड)', [
+        'साखी – कबीर', 'पद – मीरा', 'मनुष्यता', 'पर्वत प्रदेश में पावस', 'तोप',
+        'कर चले हम फ़िदा', 'आत्मत्राण'
+      ]),
+      C('संचयन भाग 2 (पूरक पाठ्यपुस्तक)', ['हरिहर काका', 'सपनों के-से दिन', 'टोपी शुक्ला']),
+      C('व्याकरण', ['पदबंध', 'रचना के आधार पर वाक्य रूपांतरण', 'समास', 'मुहावरे']),
+      C('लेखन', [
+        'अनुच्छेद लेखन', 'औपचारिक पत्र लेखन', 'सूचना लेखन', 'विज्ञापन लेखन',
+        'लघुकथा लेखन / ई-मेल लेखन'
+      ])
+    ]),
+    S('Sanskrit', '2026-12-30', [
+      C('अपठितावबोधनम्', ['अपठितावबोधनम्']),
+      C('अनुप्रयुक्तव्याकरणम्', [
+        'सन्धिः: स्वर सन्धिः', 'सन्धिः: व्यञ्जन सन्धिः', 'सन्धिः: विसर्ग सन्धिः',
+        'समासः: अव्ययीभाव समासः', 'समासः: द्वन्द्व समासः', 'समासः: तत्पुरुष समासः',
+        'समासः: बहुव्रीहि समासः', 'समासः: कर्मधारय समासः',
+        'प्रत्ययाः: तल्', 'प्रत्ययाः: त्व', 'प्रत्ययाः: ठक्', 'प्रत्ययाः: टाप्',
+        'प्रत्ययाः: मतुप्', 'प्रत्ययाः: ङीप्', 'प्रत्ययाः: त्व्यत्', 'प्रत्ययाः: अनीयर्',
+        'प्रत्ययाः: क्त', 'प्रत्ययाः: क्तवतु',
+        'वाच्यपरिवर्तनम्: केवलं लट् लकारे', 'समयलेखनम्', 'अव्ययाः', 'अशुद्धि-संशोधनम्'
+      ]),
+      C('पठितावबोधनम्', [
+        'पाठ 1 – शुचिपर्यावरणम्', 'पाठ 2 – बुद्धिर्बलवती सदा', 'पाठ 4 – शिशुलालनम्',
+        'पाठ 5 – जननी तुल्यवत्सला', 'पाठ 6 – सुभाषितानि', 'पाठ 7 – सौहार्दं प्रकृतेः शोभा',
+        'पाठ 8 – विचित्रः साक्षी', 'पाठ 9 – सूक्तयः', 'पाठ 12 – अन्योक्तयः'
+      ]),
+      C('रचनात्मक कार्यम्', [
+        'औपचारिकम् अथवा अनौपचारिकम् पत्रम्', 'चित्रवर्णनम् अथवा अनुच्छेदलेखनम्',
+        'संस्कृतभाषायाम् अनुवादः'
+      ])
+    ]),
+    S('Social Science', '2027-01-04', [
+      C('History', [
+        'Chapter 1 – The Rise of Nationalism in Europe', 'Chapter 2 – Nationalism in India',
+        'Chapter 3 – The Making of a Global World',
+        'The Making of a Global World: Subtopics 1 to 1.3',
+        'The Making of a Global World: Pre-Modern World to Conquest, Disease and Trade',
+        'Chapter 5 – Print Culture and the Modern World'
+      ]),
+      C('Geography', [
+        'Chapter 1 – Resources and Development', 'Chapter 2 – Forest and Wildlife Resources',
+        'Chapter 3 – Water Resources', 'Chapter 4 – Agriculture',
+        'Chapter 5 – Minerals and Energy Resources', 'Chapter 6 – Manufacturing Industries',
+        'Chapter 7 – Lifelines of National Economy (Map Only)'
+      ]),
+      C('Political Science', [
+        'Chapter 1 – Power Sharing', 'Chapter 2 – Federalism',
+        'Chapter 3 – Gender, Religion and Caste', 'Chapter 4 – Political Parties',
+        'Chapter 5 – Outcomes of Democracy'
+      ]),
+      C('Economics', [
+        'Chapter 1 – Development', 'Chapter 2 – Sectors of the Indian Economy',
+        'Chapter 3 – Money and Credit', 'Chapter 4 – Globalisation and the Indian Economy',
+        'Globalisation: What is Globalisation?', 'Globalisation: Factors that enabled Globalisation'
+      ])
+    ]),
+    S('Artificial Intelligence (AI)', '2027-01-05', [
+      C('PART A: Employability Skills', employability),
+      C('PART B: Subject Specific Skills', [
+        'Unit 1 – Revisiting AI Project Cycle and Ethical Frameworks for AI',
+        'Unit 2 – Advanced Concepts of Modelling in AI', 'Unit 3 – Evaluating Models',
+        'Unit 5 – Computer Vision', 'Unit 6 – Natural Language Processing'
+      ])
+    ]),
+    S('PAT', '2027-01-05', [
+      C('PART A: Employability Skills (10 Marks)', employability),
+      C('PART B: Subject Specific Skills (40 Marks)', [
+        'Unit 1 – Roles and Responsibilities of Early Years Physical Activity Facilitator',
+        'Unit 2 – Assessment and Evaluation of Students', 'Unit 3 – Free-Play',
+        'Unit 4 – Monitoring and Inventory Management'
+      ])
+    ])
+  ];
+}
 function loadLibrary(){
   try{
     const raw = localStorage.getItem(STORE_KEY);
@@ -117,6 +261,10 @@ function loadLibrary(){
         lib.notes = lib.notes.filter(n => n && Array.isArray(n.pages)).map(normalizeNote);
         lib.folders = Array.isArray(lib.folders) ? lib.folders : [];
         lib.syllabuses = (Array.isArray(lib.syllabuses) ? lib.syllabuses : []).map(normalizeSyllabus).filter(Boolean);
+        if(!lib.syllabuses.length && !lib.syllabusSeeded){
+          lib.syllabuses = buildDefaultSyllabuses().map(normalizeSyllabus).filter(Boolean);
+          lib.syllabusSeeded = true;
+        }
         lib.activeId = lib.activeId || (lib.notes[0] && lib.notes[0].id) || null;
         return lib;
       }
@@ -129,11 +277,11 @@ function loadLibrary(){
         const note = normalizeNote(Object.assign(s, {
           type:'handwritten', createdAt: Date.now(), updatedAt: Date.now()
         }));
-        return { notes:[note], activeId: note.id, folders: [], syllabuses: [] };
+        return { notes:[note], activeId: note.id, folders: [], syllabuses: buildDefaultSyllabuses().map(normalizeSyllabus).filter(Boolean), syllabusSeeded: true };
       }
     }
   }catch(e){}
-  return { notes: [], activeId: null, folders: [], syllabuses: [] };
+  return { notes: [], activeId: null, folders: [], syllabuses: buildDefaultSyllabuses().map(normalizeSyllabus).filter(Boolean), syllabusSeeded: true };
 }
 
 let library = loadLibrary();
@@ -2220,6 +2368,15 @@ function overallSyllabusStats(){
   library.syllabuses.forEach(s => { const st = syllabusStats(s); total += st.total; done += st.done; });
   return { total, done, pct: total ? Math.round(done / total * 100) : 0 };
 }
+function examMetaText(syl){
+  if(!syl || !syl.examDate) return '';
+  const d = new Date(syl.examDate + 'T00:00:00');
+  if(isNaN(d.getTime())) return '';
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Math.round((d - today) / 86400000);
+  const when = days < 0 ? 'exam ho gaya' : days === 0 ? 'exam today!' : days === 1 ? 'exam kal hai' : `exam in ${days} days`;
+  return ` · Exam ${fmtDate(d.getTime())} (${when})`;
+}
 function findSyllabus(id){ return library.syllabuses.find(s => s.id === id) || null; }
 function findChapter(syl, id){ return syl ? (syl.chapters.find(c => c.id === id) || null) : null; }
 const SYL_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
@@ -2265,7 +2422,7 @@ function renderSyllabuses(){
     const h3 = document.createElement('h3');
     h3.textContent = syl.name;
     const meta = document.createElement('p');
-    meta.textContent = `${syl.chapters.length} chapter${syl.chapters.length !== 1 ? 's' : ''} · ${st.done}/${st.total} topics · ${st.pct}%`;
+    meta.textContent = `${syl.chapters.length} chapter${syl.chapters.length !== 1 ? 's' : ''} · ${st.done}/${st.total} topics · ${st.pct}%${examMetaText(syl)}`;
     titles.append(h3, meta);
     const prog = document.createElement('div');
     prog.className = 'syl-progress';
@@ -2667,7 +2824,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.5';
+const APP_VERSION = '2.1.6';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
