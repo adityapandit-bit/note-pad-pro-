@@ -276,7 +276,27 @@
         <button data-paper="grid" title="Squared / grid paper"><span class="paper-swatch grid"></span>Grid</button>
         <button data-paper="dots" title="Dot grid paper"><span class="paper-swatch dots"></span>Dots</button>
         <button data-paper="dark" title="Dark paper"><span class="paper-swatch dark"></span>Dark</button>
+        <button data-paper="parchment" title="Vintage parchment"><span class="paper-swatch parchment"></span>Parchment</button>
+        <button data-paper="kraft" title="Kraft paper"><span class="paper-swatch kraft"></span>Kraft</button>
+        <button data-paper="blueprint" title="Blueprint"><span class="paper-swatch blueprint"></span>Blueprint</button>
+        <button data-paper="diary" title="Lined diary (cream + date)"><span class="paper-swatch diary"></span>Diary</button>
+        <button data-paper="blackboard" title="Blackboard"><span class="paper-swatch blackboard"></span>Blackboard</button>
+        <button data-paper="whiteboard" title="Whiteboard"><span class="paper-swatch whiteboard"></span>Whiteboard</button>
+        <button data-paper="watercolor" title="Watercolor wash"><span class="paper-swatch watercolor"></span>Watercolor</button>
+        <button data-paper="washi" title="Japanese washi paper"><span class="paper-swatch washi"></span>Washi</button>
+        <button data-paper="cork" title="Cork board"><span class="paper-swatch cork"></span>Cork</button>
+        <button data-paper="starry" title="Starry night"><span class="paper-swatch starry"></span>Starry</button>
+        <button data-paper="sunset" title="Sunset glow"><span class="paper-swatch sunset"></span>Sunset</button>
+        <button data-paper="oceanpaper" title="Ocean calm paper"><span class="paper-swatch oceanpaper"></span>Ocean</button>
+        <button data-paper="forest" title="Forest paper"><span class="paper-swatch forest"></span>Forest</button>
+        <button data-paper="typewriter" title="Retro typewriter"><span class="paper-swatch typewriter"></span>Typewriter</button>
+        <button data-paper="comic" title="Comic halftone"><span class="paper-swatch comic"></span>Comic</button>
+        <button data-paper="onyx" title="Minimal dark elegance (matte black)"><span class="paper-swatch onyx"></span>Onyx</button>
       </div>
+      <button id="customPaperBtn" class="small-btn" title="Apna paper banao — rang, style, line colour">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Custom paper banao</span>
+      </button>
     </div>
 
     <div class="panel-section">
@@ -665,6 +685,37 @@
       <button id="cdDeleteBtn" class="btn-danger-ghost" hidden>Delete</button>
       <button id="cdSaveBtn" class="btn-primary">Save</button>
       <button id="cdCloseBtn" class="btn-secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="customPaperModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-custompaper></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Custom paper builder">
+    <h2 id="cpModalTitle">Custom paper banao</h2>
+    <p class="modal-sub">Apna paper design karo — background rang, line style aur line colour tumhari marzi.</p>
+    <label>Name
+      <input id="cpName" type="text" placeholder="e.g. Meri Diary, Blue Lines">
+    </label>
+    <label>Background colour
+      <input id="cpBg" type="color" value="#f7ead0">
+    </label>
+    <label>Line style
+      <select id="cpStyle">
+        <option value="blank">Blank (koi line nahi)</option>
+        <option value="lines">Lined</option>
+        <option value="grid">Grid</option>
+        <option value="dots">Dots</option>
+      </select>
+    </label>
+    <label>Line colour
+      <input id="cpLine" type="color" value="#5b8cff">
+    </label>
+    <div id="cpList" class="cp-list"></div>
+    <div class="modal-actions">
+      <button id="cpDeleteBtn" class="btn-danger-ghost" hidden>Delete</button>
+      <button id="cpSaveBtn" class="btn-primary">Save &amp; use</button>
+      <button id="cpCloseBtn" class="btn-secondary">Cancel</button>
     </div>
   </div>
 </div>

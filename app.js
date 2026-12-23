@@ -354,34 +354,274 @@ function zoomAt(clientX, clientY, factor){
 }
 
 /* ---------------- Drawing: paper & ink ---------------- */
+function paperRng(seed){
+  let a = seed >>> 0;
+  return () => {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function hexA(hex, alpha){
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if(!m) return hex;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+let customPapers = [];
+try{ const cp = JSON.parse(localStorage.getItem('np_customPapers') || '[]'); if(Array.isArray(cp)) customPapers = cp; }catch(e){ customPapers = []; }
+function saveCustomPapers(){ try{ localStorage.setItem('np_customPapers', JSON.stringify(customPapers)); }catch(e){} }
+
 function drawPaper(ctx, paper){
   ctx.save();
   ctx.clearRect(0, 0, PAGE_W, PAGE_H);
-  const dark = paper === 'dark';
-  ctx.fillStyle = dark ? '#26282f' : '#fffdf4';
-  ctx.fillRect(0, 0, PAGE_W, PAGE_H);
-
-  const line = dark ? 'rgba(255,255,255,0.10)' : 'rgba(90,110,160,0.30)';
-  ctx.lineWidth = 2;
-
-  if(paper === 'lined' || paper === 'grid'){
-    ctx.strokeStyle = line; ctx.beginPath();
-    const step = paper === 'lined' ? 64 : 44;
-    for(let y = step; y < PAGE_H; y += step){ ctx.moveTo(0, y); ctx.lineTo(PAGE_W, y); }
-    if(paper === 'grid')
-      for(let x = step; x < PAGE_W; x += step){ ctx.moveTo(x, 0); ctx.lineTo(x, PAGE_H); }
+  const cust = (typeof paper === 'string' && paper.startsWith('custom:'))
+    ? customPapers.find(c => c.id === paper.slice(7)) : null;
+  const fill = style => { ctx.fillStyle = style; ctx.fillRect(0, 0, PAGE_W, PAGE_H); };
+  const vGrad = stops => {
+    const g = ctx.createLinearGradient(0, 0, 0, PAGE_H);
+    for(const [o, c] of stops) g.addColorStop(o, c);
+    return g;
+  };
+  const hLines = (color, step, y0 = 0) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    for(let y = y0 + step; y < PAGE_H; y += step){ ctx.moveTo(0, y); ctx.lineTo(PAGE_W, y); }
     ctx.stroke();
-  }
-  if(paper === 'lined'){
-    ctx.strokeStyle = dark ? 'rgba(255,140,140,0.35)' : 'rgba(224,102,102,0.45)';
-    ctx.beginPath(); ctx.moveTo(98, 0); ctx.lineTo(98, PAGE_H); ctx.stroke();
-  }
-  if(paper === 'dots'){
-    ctx.fillStyle = dark ? 'rgba(255,255,255,0.22)' : 'rgba(100,115,145,0.40)';
-    ctx.beginPath();
-    for(let y = 22; y < PAGE_H; y += 44)
-      for(let x = 22; x < PAGE_W; x += 44){ ctx.moveTo(x + 3, y); ctx.arc(x, y, 3, 0, 6.2832); }
+  };
+  const vLines = (color, step) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+    for(let x = step; x < PAGE_W; x += step){ ctx.moveTo(x, 0); ctx.lineTo(x, PAGE_H); }
+    ctx.stroke();
+  };
+  const drawDots = (color, step = 44, r = 3) => {
+    ctx.fillStyle = color; ctx.beginPath();
+    for(let y = step / 2; y < PAGE_H; y += step)
+      for(let x = step / 2; x < PAGE_W; x += step){ ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, 6.2832); }
     ctx.fill();
+  };
+  const speckles = (seed, count, colors, sMin, sMax) => {
+    const rnd = paperRng(seed);
+    for(let i = 0; i < count; i++){
+      ctx.fillStyle = colors[Math.floor(rnd() * colors.length)];
+      const sz = sMin + rnd() * (sMax - sMin);
+      ctx.fillRect(rnd() * PAGE_W, rnd() * PAGE_H, sz, sz);
+    }
+  };
+  const blob = (x, y, r, color) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+  };
+  const vig = color => {
+    const g = ctx.createRadialGradient(PAGE_W / 2, PAGE_H / 2, Math.min(PAGE_W, PAGE_H) * 0.35, PAGE_W / 2, PAGE_H / 2, PAGE_H * 0.75);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, color);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+  };
+
+  if(cust){
+    fill(cust.bg);
+    const lc = hexA(cust.line, 0.45);
+    if(cust.style === 'lines') hLines(lc, 64);
+    else if(cust.style === 'grid'){ hLines(lc, 44); vLines(lc, 44); }
+    else if(cust.style === 'dots') drawDots(hexA(cust.line, 0.55));
+    ctx.restore(); return;
+  }
+
+  switch(paper){
+    case 'dark': fill('#26282f'); break;
+    case 'onyx': fill('#050506'); blob(PAGE_W / 2, PAGE_H / 2, 900, 'rgba(255,255,255,0.045)'); break;
+    case 'lined':
+      fill('#fffdf4'); hLines('rgba(90,110,160,0.30)', 64);
+      ctx.strokeStyle = 'rgba(224,102,102,0.45)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(98, 0); ctx.lineTo(98, PAGE_H); ctx.stroke();
+      break;
+    case 'grid': {
+      fill('#fffdf4'); hLines('rgba(90,110,160,0.28)', 44); vLines('rgba(90,110,160,0.28)', 44);
+      ctx.strokeStyle = 'rgba(90,110,160,0.5)'; ctx.lineWidth = 3; ctx.beginPath();
+      for(let y = 220; y < PAGE_H; y += 220){ ctx.moveTo(0, y); ctx.lineTo(PAGE_W, y); }
+      for(let x = 220; x < PAGE_W; x += 220){ ctx.moveTo(x, 0); ctx.lineTo(x, PAGE_H); }
+      ctx.stroke();
+      break; }
+    case 'dots': fill('#fffdf4'); drawDots('rgba(100,115,145,0.40)'); break;
+    case 'parchment': {
+      fill('#f3e5c3');
+      const rnd = paperRng(7);
+      for(let i = 0; i < 7; i++){
+        ctx.fillStyle = `rgba(168,116,44,${0.05 + rnd() * 0.08})`;
+        ctx.beginPath();
+        ctx.ellipse(rnd() * PAGE_W, rnd() * PAGE_H, 60 + rnd() * 170, 45 + rnd() * 130, rnd() * 3, 0, 6.2832);
+        ctx.fill();
+      }
+      speckles(7, 900, ['rgba(120,85,30,0.18)'], 1, 2.6);
+      speckles(19, 400, ['rgba(90,60,20,0.22)'], 1, 2);
+      vig('rgba(120,80,20,0.16)');
+      break; }
+    case 'kraft': {
+      fill('#b0824f');
+      speckles(11, 1700, ['rgba(90,55,20,0.25)','rgba(230,190,130,0.25)'], 1, 3);
+      const rnd = paperRng(13);
+      ctx.strokeStyle = 'rgba(255,230,190,0.13)'; ctx.lineWidth = 1.4; ctx.beginPath();
+      for(let i = 0; i < 150; i++){
+        const x = rnd() * PAGE_W, y = rnd() * PAGE_H, l = 14 + rnd() * 30, a = rnd() * 0.6 - 0.3;
+        ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+      }
+      ctx.stroke();
+      vig('rgba(70,40,10,0.18)');
+      break; }
+    case 'blueprint': {
+      fill(vGrad([[0, '#164b8a'], [1, '#0c2f5c']]));
+      hLines('rgba(255,255,255,0.13)', 44); vLines('rgba(255,255,255,0.13)', 44);
+      ctx.strokeStyle = 'rgba(255,255,255,0.30)'; ctx.lineWidth = 3; ctx.beginPath();
+      for(let y = 220; y < PAGE_H; y += 220){ ctx.moveTo(0, y); ctx.lineTo(PAGE_W, y); }
+      for(let x = 220; x < PAGE_W; x += 220){ ctx.moveTo(x, 0); ctx.lineTo(x, PAGE_H); }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 3;
+      ctx.strokeRect(26, 26, PAGE_W - 52, PAGE_H - 52);
+      ctx.strokeRect(PAGE_W - 380, PAGE_H - 130, 320, 80);
+      ctx.beginPath();
+      ctx.moveTo(PAGE_W - 362, PAGE_H - 96); ctx.lineTo(PAGE_W - 90, PAGE_H - 96);
+      ctx.moveTo(PAGE_W - 362, PAGE_H - 70); ctx.lineTo(PAGE_W - 150, PAGE_H - 70);
+      ctx.stroke();
+      break; }
+    case 'diary': {
+      fill('#f8f1de');
+      const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+      ctx.fillStyle = 'rgba(120,100,60,0.8)';
+      ctx.font = '600 31px Inter, sans-serif';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillText(today, 80, 84);
+      ctx.strokeStyle = 'rgba(160,135,90,0.5)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(80, 104); ctx.lineTo(PAGE_W - 80, 104); ctx.stroke();
+      hLines('rgba(150,130,90,0.30)', 64, 104);
+      vig('rgba(140,115,70,0.10)');
+      break; }
+    case 'blackboard': {
+      fill('#1e3a2d');
+      const rnd = paperRng(23);
+      for(let i = 0; i < 12; i++){
+        ctx.fillStyle = 'rgba(255,255,255,0.045)';
+        ctx.beginPath();
+        ctx.ellipse(rnd() * PAGE_W, rnd() * PAGE_H, 80 + rnd() * 180, 40 + rnd() * 90, rnd() * 3, 0, 6.2832);
+        ctx.fill();
+      }
+      speckles(29, 2600, ['rgba(255,255,255,0.05)'], 1, 2);
+      vig('rgba(0,0,0,0.22)');
+      break; }
+    case 'whiteboard': {
+      fill('#fdfdfe');
+      const g = ctx.createLinearGradient(0, 0, PAGE_W, PAGE_H);
+      g.addColorStop(0, 'rgba(190,210,240,0.12)');
+      g.addColorStop(0.35, 'rgba(190,210,240,0)');
+      g.addColorStop(1, 'rgba(190,210,240,0.08)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+      break; }
+    case 'watercolor': {
+      fill('#fdf9fb');
+      blob(310, 420, 500, 'rgba(251,207,232,0.55)');
+      blob(960, 720, 540, 'rgba(221,214,254,0.55)');
+      blob(360, 1280, 580, 'rgba(191,219,254,0.5)');
+      blob(990, 1420, 520, 'rgba(254,215,170,0.5)');
+      speckles(37, 320, ['rgba(255,255,255,0.35)'], 1, 2.4);
+      break; }
+    case 'washi': {
+      fill('#f7f3ea');
+      const rnd = paperRng(31);
+      ctx.strokeStyle = 'rgba(160,150,120,0.20)'; ctx.lineWidth = 1.2; ctx.beginPath();
+      for(let i = 0; i < 520; i++){
+        const x = rnd() * PAGE_W, y = rnd() * PAGE_H, l = 6 + rnd() * 18, a = rnd() * Math.PI;
+        ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+      }
+      ctx.stroke();
+      speckles(43, 700, ['rgba(150,140,110,0.15)'], 1, 2);
+      vig('rgba(120,110,80,0.10)');
+      break; }
+    case 'cork': {
+      fill('#a57948');
+      const rnd = paperRng(41);
+      const cols = ['rgba(120,80,40,0.20)', 'rgba(215,175,115,0.20)', 'rgba(90,60,25,0.18)'];
+      for(let i = 0; i < 750; i++){
+        ctx.fillStyle = cols[Math.floor(rnd() * 3)];
+        ctx.beginPath();
+        ctx.ellipse(rnd() * PAGE_W, rnd() * PAGE_H, 6 + rnd() * 22, 4 + rnd() * 14, rnd() * 3, 0, 6.2832);
+        ctx.fill();
+      }
+      speckles(47, 1200, ['rgba(70,45,15,0.20)', 'rgba(235,200,150,0.18)'], 1, 2.4);
+      vig('rgba(60,35,10,0.15)');
+      break; }
+    case 'starry': {
+      fill(vGrad([[0, '#0b1533'], [0.55, '#060b24'], [1, '#05070f']]));
+      const rnd = paperRng(53);
+      for(let i = 0; i < 340; i++){
+        const x = rnd() * PAGE_W, y = rnd() * PAGE_H, r = 0.8 + rnd() * 1.9;
+        ctx.fillStyle = `rgba(${rnd() > 0.3 ? '255,255,255' : '190,215,255'},${0.3 + rnd() * 0.65})`;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+      }
+      blob(1020, 300, 270, 'rgba(190,215,255,0.16)');
+      ctx.fillStyle = 'rgba(232,238,252,0.92)';
+      ctx.beginPath(); ctx.arc(1020, 300, 52, 0, 6.2832); ctx.fill();
+      break; }
+    case 'sunset': {
+      fill(vGrad([[0, '#3b2a63'], [0.45, '#c94b6d'], [0.75, '#ff9a5a'], [1, '#ffd29d']]));
+      blob(620, 1180, 520, 'rgba(255,180,90,0.35)');
+      break; }
+    case 'oceanpaper': {
+      fill(vGrad([[0, '#d9f1fb'], [0.55, '#a5e3dd'], [1, '#6fc7d9']]));
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 3;
+      for(let w = 0; w < 5; w++){
+        const baseY = 320 + w * 330;
+        ctx.beginPath();
+        for(let x = 0; x <= PAGE_W; x += 16){
+          const y = baseY + Math.sin(x / 140 + w) * 14;
+          if(x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+      speckles(59, 260, ['rgba(255,255,255,0.20)'], 1, 2.2);
+      break; }
+    case 'forest': {
+      fill(vGrad([[0, '#eef5e6'], [0.6, '#cfe3bd'], [1, '#a9c98d']]));
+      blob(300, 300, 520, 'rgba(255,255,220,0.35)');
+      const rnd = paperRng(67);
+      for(let i = 0; i < 260; i++){
+        const x = rnd() * PAGE_W, y = rnd() * PAGE_H, a = rnd() * Math.PI;
+        ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+        ctx.fillStyle = `rgba(70,110,50,${0.12 + rnd() * 0.14})`;
+        ctx.beginPath(); ctx.ellipse(0, 0, 4 + rnd() * 7, 2 + rnd() * 3.5, 0, 0, 6.2832); ctx.fill();
+        ctx.restore();
+      }
+      break; }
+    case 'typewriter': {
+      fill('#f4efe2');
+      speckles(71, 1500, ['rgba(110,95,70,0.14)'], 1, 2);
+      ctx.strokeStyle = 'rgba(150,130,90,0.28)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(PAGE_W / 2, PAGE_H / 2, 150, 0, 6.2832); ctx.stroke();
+      ctx.beginPath(); ctx.arc(PAGE_W / 2, PAGE_H / 2, 116, 0, 6.2832); ctx.stroke();
+      ctx.fillStyle = 'rgba(150,130,90,0.25)';
+      ctx.beginPath();
+      for(let i = 0; i < 10; i++){
+        const rad = i % 2 ? 34 : 78;
+        const ang = -Math.PI / 2 + i * Math.PI / 5;
+        const x = PAGE_W / 2 + Math.cos(ang) * rad, y = PAGE_H / 2 + Math.sin(ang) * rad;
+        if(i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+      }
+      ctx.closePath(); ctx.fill();
+      vig('rgba(120,100,60,0.12)');
+      break; }
+    case 'comic': {
+      fill('#ffffff');
+      ctx.fillStyle = 'rgba(0,0,0,0.07)';
+      ctx.beginPath();
+      let row = 0;
+      for(let y = 17; y < PAGE_H; y += 34, row++)
+        for(let x = 17 + (row % 2) * 17; x < PAGE_W; x += 34){ ctx.moveTo(x + 4.5, y); ctx.arc(x, y, 4.5, 0, 6.2832); }
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.lineWidth = 4;
+      ctx.strokeRect(18, 18, PAGE_W - 36, PAGE_H - 36);
+      break; }
+    default:
+      fill('#fffdf4');
   }
   ctx.restore();
 }
@@ -1894,6 +2134,123 @@ document.querySelectorAll('#paperGrid button').forEach(b =>
     curPage().paper = b.dataset.paper;
     redrawPaper(); renderPageListSoon(); scheduleSave();
   }));
+
+/* Custom paper builder: user-made papers (colour + line style) stored
+   in localStorage, shown as swatches in the Paper grid. */
+function renderCustomSwatches(){
+  const grid = $('#paperGrid');
+  if(!grid) return;
+  grid.querySelectorAll('[data-paper^="custom:"]').forEach(b => b.remove());
+  for(const c of customPapers){
+    const b = document.createElement('button');
+    b.dataset.paper = 'custom:' + c.id;
+    b.title = c.name + ' (custom paper)';
+    const s = document.createElement('span');
+    s.className = 'paper-swatch';
+    s.style.backgroundColor = c.bg;
+    if(c.style === 'lines')
+      s.style.backgroundImage = `repeating-linear-gradient(180deg, transparent 0 9px, ${hexA(c.line, 0.6)} 9px 10px)`;
+    else if(c.style === 'grid'){
+      s.style.backgroundImage = `linear-gradient(${hexA(c.line, 0.5)} 1px, transparent 1px), linear-gradient(90deg, ${hexA(c.line, 0.5)} 1px, transparent 1px)`;
+      s.style.backgroundSize = '10px 10px';
+    } else if(c.style === 'dots'){
+      s.style.backgroundImage = `radial-gradient(circle, ${hexA(c.line, 0.7)} 1.6px, transparent 1.7px)`;
+      s.style.backgroundSize = '11px 11px';
+    }
+    b.appendChild(s);
+    b.appendChild(document.createTextNode(c.name));
+    b.addEventListener('click', ()=>{
+      if(!state) return;
+      curPage().paper = b.dataset.paper;
+      redrawPaper(); renderPageListSoon(); scheduleSave(); syncPaperButtons();
+    });
+    grid.appendChild(b);
+  }
+}
+let editingCpId = null;
+function renderCpList(){
+  const list = $('#cpList');
+  if(!list) return;
+  list.innerHTML = '';
+  for(const c of customPapers){
+    const b = document.createElement('button');
+    b.className = 'cp-item';
+    const s = document.createElement('span');
+    s.className = 'paper-swatch';
+    s.style.backgroundColor = c.bg;
+    b.appendChild(s);
+    b.appendChild(document.createTextNode(c.name));
+    b.addEventListener('click', ()=>{
+      editingCpId = c.id;
+      $('#cpName').value = c.name;
+      $('#cpBg').value = c.bg;
+      $('#cpStyle').value = c.style;
+      $('#cpLine').value = c.line;
+      $('#cpModalTitle').textContent = 'Custom paper badlo';
+      $('#cpDeleteBtn').hidden = false;
+    });
+    list.appendChild(b);
+  }
+}
+function openCustomPaperModal(){
+  editingCpId = null;
+  $('#cpName').value = '';
+  $('#cpBg').value = '#f7ead0';
+  $('#cpStyle').value = 'lines';
+  $('#cpLine').value = '#5b8cff';
+  $('#cpModalTitle').textContent = 'Custom paper banao';
+  $('#cpDeleteBtn').hidden = true;
+  renderCpList();
+  const m = $('#customPaperModal');
+  if(m) m.hidden = false;
+}
+function closeCustomPaperModal(){
+  const m = $('#customPaperModal');
+  if(m) m.hidden = true;
+  editingCpId = null;
+}
+const customPaperBtnEl = $('#customPaperBtn');
+if(customPaperBtnEl) customPaperBtnEl.addEventListener('click', openCustomPaperModal);
+const cpSaveBtn = $('#cpSaveBtn');
+if(cpSaveBtn) cpSaveBtn.addEventListener('click', ()=>{
+  const name = $('#cpName').value.trim() || 'Mera Paper';
+  const data = { name, bg: $('#cpBg').value, style: $('#cpStyle').value, line: $('#cpLine').value };
+  let id;
+  if(editingCpId){
+    const c = customPapers.find(x => x.id === editingCpId);
+    if(c) Object.assign(c, data);
+    id = editingCpId;
+  } else {
+    id = uid();
+    customPapers.push({ id, ...data });
+  }
+  saveCustomPapers();
+  renderCustomSwatches();
+  closeCustomPaperModal();
+  if(state){
+    curPage().paper = 'custom:' + id;
+    redrawPaper(); renderPageListSoon(); scheduleSave(); syncPaperButtons();
+  }
+  toast('Custom paper ready: ' + name);
+});
+const cpDeleteBtn = $('#cpDeleteBtn');
+if(cpDeleteBtn) cpDeleteBtn.addEventListener('click', ()=>{
+  customPapers = customPapers.filter(x => x.id !== editingCpId);
+  saveCustomPapers();
+  renderCustomSwatches();
+  if(state && curPage().paper === 'custom:' + editingCpId){
+    curPage().paper = 'blank';
+    redrawPaper(); renderPageListSoon(); scheduleSave();
+  }
+  closeCustomPaperModal();
+  syncPaperButtons();
+  toast('Custom paper delete ho gaya');
+});
+const cpCloseBtn = $('#cpCloseBtn');
+if(cpCloseBtn) cpCloseBtn.addEventListener('click', closeCustomPaperModal);
+const cpBackdrop = document.querySelector('[data-close-custompaper]');
+if(cpBackdrop) cpBackdrop.addEventListener('click', closeCustomPaperModal);
+renderCustomSwatches();
 
 $('#palmToggle').addEventListener('change', e => { state.settings.palm = e.target.checked; scheduleSave(); });
 $('#stylusOnlyToggle').addEventListener('change', e => { state.settings.stylusOnly = e.target.checked; scheduleSave(); toast(e.target.checked ? 'Stylus only: finger drags now pan the page' : 'Finger drawing enabled'); });
@@ -4022,7 +4379,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.13';
+const APP_VERSION = '2.1.14';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';

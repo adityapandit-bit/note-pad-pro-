@@ -1383,3 +1383,29 @@ body{transition:background-color .35s ease}
 .flyout-item .stamp-emoji{font-size:22px;line-height:1.15}
 #voiceCmdBtn.vc-on{background:rgba(91,140,255,.18)}
 #voiceCmdBtn.vc-on span{color:var(--blue);font-weight:700}
+
+/* ================= V2.1.14: NEW PAPERS + CUSTOM BUILDER ================= */
+.paper-swatch.parchment{background:#f3e5c3 radial-gradient(circle at 30% 40%,rgba(168,116,44,.25),transparent 45%)}
+.paper-swatch.kraft{background:#b0824f}
+.paper-swatch.blueprint{background-color:#14477f;background-image:linear-gradient(rgba(255,255,255,.25) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.25) 1px,transparent 1px);background-size:11px 11px}
+.paper-swatch.diary{background:#f8f1de repeating-linear-gradient(180deg,transparent 0 10px,rgba(150,130,90,.4) 10px 11px)}
+.paper-swatch.blackboard{background:#1e3a2d}
+.paper-swatch.whiteboard{background:#ffffff;box-shadow:inset 0 0 0 2px #dbe4f0}
+.paper-swatch.watercolor{background:radial-gradient(circle at 30% 35%,#fbcfe8,transparent 55%),radial-gradient(circle at 75% 70%,#bfdbfe,transparent 55%),#fdf9fb}
+.paper-swatch.washi{background:#f7f3ea}
+.paper-swatch.cork{background:#a57948}
+.paper-swatch.starry{background:linear-gradient(180deg,#0b1533,#05070f)}
+.paper-swatch.sunset{background:linear-gradient(180deg,#3b2a63,#c94b6d 55%,#ff9a5a)}
+.paper-swatch.oceanpaper{background:linear-gradient(180deg,#d9f1fb,#6fc7d9)}
+.paper-swatch.forest{background:linear-gradient(180deg,#eef5e6,#a9c98d)}
+.paper-swatch.typewriter{background:#f4efe2}
+.paper-swatch.comic{background-color:#fff;background-image:radial-gradient(circle,rgba(0,0,0,.14) 1.6px,transparent 1.7px);background-size:9px 9px}
+.paper-swatch.onyx{background:#050506}
+#customPaperBtn{margin-top:10px;width:100%;justify-content:center}
+.cp-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.cp-item{
+  display:flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;cursor:pointer;
+  background:var(--panel-3);border:1px solid var(--line);color:var(--text);font-size:12.5px;font-weight:600;
+}
+.cp-item .paper-swatch{width:18px;height:24px}
+.cp-item:hover{border-color:var(--blue)}

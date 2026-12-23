@@ -1,10 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it + update.json to the v2.1.13
+# Java + the Android SDK) and attaches it + update.json to the v2.1.14
 # GitHub Release. Installed apps poll update.json (via releases/latest)
 # and self-update from the popup:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.13
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.14
 
 on:
   push:
@@ -81,21 +81,18 @@ jobs:
           python3 scripts/make-update-json.py NotePad-Pro.apk update.json
           cat update.json
 
-      - name: Attach APK to the v2.1.13 release
+      - name: Attach APK to the v2.1.14 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.13
+          tag_name: v2.1.14
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.13 — Auto shapes, stamps, voice commands, voice-to-text, handwriting fonts
+          name: NotePad Pro v2.1.14 — 16 new papers + custom paper builder
           body: |
-            NotePad Pro v2.1.13 (debug-signed APK for sideload installation)
+            NotePad Pro v2.1.14 (debug-signed APK for sideload installation)
 
             New in this release:
-            - Auto shapes: rough circle/rectangle/triangle/straight line drawn by hand auto-cleans into the perfect shape when you lift the pen (toggle in Stylus settings)
-            - Stamps & stickers: star, tick, cross, heart + emoji stamps (🔥💡📚🎯…) — tap the page to stamp
-            - Voice commands: bolo "pen", "blue", "undo", "new page", "record" — haath free rakho, flow toote nahi (⋯ menu se ON karo)
-            - Voice → Text in the recorder: bolo, typed text page par likh diya jayega
-            - 6 handwriting fonts for typed text (Caveat, Kalam, Patrick Hand, Shadows, Architects, Clean) and undo history raised to 1000 steps
+            - 16 new papers: Vintage Parchment, Kraft, Blueprint, Lined Diary (aaj ki date ke saath), Blackboard, Whiteboard, Watercolor Wash, Japanese Washi, Cork Board, Starry Night, Sunset Glow, Ocean Calm, Forest, Retro Typewriter, Comic Halftone, Onyx matte black
+            - Custom Paper Builder: apna paper banao — background colour, line style (blank/lined/grid/dots) aur line colour apni marzi se, save karke kisi bhi page par lagao
 
             - Class 10 Pre-Board 2026 syllabus pre-loaded and organised subject-wise in exam-date order (Maths 24 Dec → AI/PAT 5 Jan)
             - English, Hindi, Sanskrit, Science, Social Science, AI and PAT chapters & topics ready to tick off
