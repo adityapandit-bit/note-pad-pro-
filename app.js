@@ -2620,10 +2620,10 @@ $('#exportBtn').addEventListener('click', ()=>{
   toast('Page downloaded as PNG');
 });
 
-$('#printBtn').addEventListener('click', ()=>{
+function printNotePages(note){
   const area = $('#printArea');
   area.innerHTML = '';
-  state.pages.forEach(page => {
+  (note.pages || []).forEach(page => {
     const canvas = renderPageCanvas(page, PAGE_W * 1.5, PAGE_H * 1.5);
     const img = document.createElement('img');
     img.src = canvas.toDataURL('image/jpeg', 0.85);
@@ -2632,7 +2632,8 @@ $('#printBtn').addEventListener('click', ()=>{
   });
   toast('Print dialog me “Save as PDF” choose karo — saare pages PDF me jayenge');
   setTimeout(()=> window.print(), 350);
-});
+}
+$('#printBtn').addEventListener('click', ()=> printNotePages(state));
 
 /* ---------- Backup & restore (note JSON files) ---------- */
 function downloadJsonFile(filename, data){
@@ -2660,10 +2661,11 @@ function exportAllBackup(){
   downloadJsonFile(`notepad-pro-backup-${stamp}.json`, backupPayload(library.notes, library.syllabuses, library.folders));
   toast('Backup download ho gaya — file ko safe jagah rakho');
 }
-function exportNoteBackup(){
-  if(!state) return;
-  const safe = (state.name || 'note').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase();
-  downloadJsonFile(`${safe || 'note'}-backup.json`, backupPayload([state]));
+function exportNoteBackup(note){
+  const target = note || state;
+  if(!target) return;
+  const safe = (target.name || 'note').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase();
+  downloadJsonFile(`${safe || 'note'}-backup.json`, backupPayload([target]));
   toast('Is note ka backup download ho gaya');
 }
 async function importBackupFile(file){
@@ -2725,7 +2727,7 @@ async function importBackupFile(file){
   toast(`${parts.join(' aur ')} backup se restore ho ${added + addedSyllabuses > 1 ? 'gaye' : 'gaya'}`);
 }
 $('#exportBackupBtn').addEventListener('click', exportAllBackup);
-$('#exportNoteBackupBtn').addEventListener('click', exportNoteBackup);
+$('#exportNoteBackupBtn').addEventListener('click', ()=> exportNoteBackup(state));
 $('#importBackupBtn').addEventListener('click', ()=>{
   const i = $('#fileInput');
   i.dataset.mode = 'import-backup';
@@ -2955,6 +2957,8 @@ const TYPE_META = {
   website:    { label:'Website',     cls:'td-amber' },
 };
 const STAR_SVG = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7Z"/></svg>';
+const DOTS_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+let cardMenuNote = null, cardMenuAnchor = null, cardMenuArmTimer = null;
 
 function noteSearchText(n){
   let s = (n.name || '') + ' ';
@@ -2978,6 +2982,7 @@ function visibleNotes(){
 }
 
 function renderNotes(){
+  closeCardMenu();
   updateGreeting();
   const grid = $('#notesGrid'), wrap = $('#notesWrap'), empty = $('#emptyState'), msg = $('#notesEmptyMsg');
   grid.classList.toggle('list-mode', homeListMode);
@@ -3013,7 +3018,19 @@ function renderNotes(){
     sp.textContent = `${tm.label} · ${fmtDate(note.updatedAt)} · ${note.pages.length} page${note.pages.length > 1 ? 's' : ''}`;
     meta.appendChild(sp);
     if(note.favorite){ const st = document.createElement('span'); st.className = 'fav-star'; st.innerHTML = STAR_SVG; meta.appendChild(st); }
-    body.append(title, meta);
+    const foot = document.createElement('div');
+    foot.className = 'note-card-foot';
+    const menuBtn = document.createElement('button');
+    menuBtn.className = 'note-menu-btn';
+    menuBtn.innerHTML = DOTS_SVG;
+    menuBtn.title = 'Note options';
+    menuBtn.setAttribute('aria-label', `Options for ${note.name || 'note'}`);
+    menuBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      toggleCardMenu(note, menuBtn);
+    });
+    foot.append(meta, menuBtn);
+    body.append(title, foot);
     if(homeTab === 'bin'){
       const acts = document.createElement('div'); acts.className = 'note-card-actions';
       const restore = document.createElement('button'); restore.className = 'restore-btn'; restore.textContent = 'Restore';
@@ -3029,9 +3046,7 @@ function renderNotes(){
           setTimeout(()=>{ forever.classList.remove('armed'); forever.textContent = 'Delete forever'; }, 3000);
           return;
         }
-        library.notes = library.notes.filter(n => n.id !== note.id);
-        if(library.activeId === note.id) library.activeId = (library.notes.find(n => !n.deleted) || {}).id || null;
-        persistLibrary(); renderNotes(); renderFolders(); toast('Note deleted forever');
+        deleteNoteForever(note); toast('Note deleted forever');
       });
       acts.append(restore, forever); body.appendChild(acts);
     }
@@ -3043,6 +3058,272 @@ function renderNotes(){
     grid.appendChild(card);
   }
 }
+
+/* ---------- Note card menu (Home par har card ke neeche ⋯ button) ---------- */
+const NCM_ICONS = {
+  open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/><path d="m9 15 6-6M9 9h6v6"/></svg>',
+  rename: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7Z"/></svg>',
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="2.6"/><circle cx="17" cy="6" r="2.6"/><circle cx="17" cy="18" r="2.6"/><path d="m8.3 10.8 6.3-3.6M8.3 13.2l6.3 3.6"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>',
+  backup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><path d="m3 8 2.5-4h13L21 8"/><path d="M3 8h18v3H3z"/><path d="M10 12h4"/></svg>',
+  print: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
+  restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+  back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>',
+  check: '<svg class="ncm-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
+};
+function cardMenuEl(){ return document.getElementById('noteCardMenu'); }
+function closeCardMenu(){
+  const m = cardMenuEl();
+  if(m) m.hidden = true;
+  cardMenuNote = null; cardMenuAnchor = null;
+  if(cardMenuArmTimer){ clearTimeout(cardMenuArmTimer); cardMenuArmTimer = null; }
+}
+function positionCardMenu(anchor){
+  const m = cardMenuEl();
+  if(!m || !anchor) return;
+  const r = anchor.getBoundingClientRect();
+  const mw = m.offsetWidth || 240, mh = m.offsetHeight || 300;
+  let x = Math.max(8, Math.min(r.right - mw, window.innerWidth - mw - 8));
+  let y = r.bottom + 6;
+  if(y + mh > window.innerHeight - 8) y = Math.max(8, r.top - mh - 6);
+  m.style.left = x + 'px';
+  m.style.top = y + 'px';
+}
+function ncmItem(icon, label, opts){
+  opts = opts || {};
+  const b = document.createElement('button');
+  b.className = 'ncm-item' + (opts.danger ? ' danger' : '');
+  if(icon) b.innerHTML = NCM_ICONS[icon] || '';
+  const span = document.createElement('span');
+  span.textContent = label;
+  b.appendChild(span);
+  if(opts.checked) b.insertAdjacentHTML('beforeend', NCM_ICONS.check);
+  b.addEventListener('click', e => {
+    e.stopPropagation();
+    if(opts.onClick) opts.onClick(b);
+  });
+  return b;
+}
+function armMenuItem(btn, armedLabel, fn){
+  if(btn.classList.contains('armed')){ fn(); return; }
+  btn.classList.add('armed');
+  const span = btn.querySelector('span');
+  const orig = span ? span.textContent : '';
+  if(span) span.textContent = armedLabel;
+  if(cardMenuArmTimer) clearTimeout(cardMenuArmTimer);
+  cardMenuArmTimer = setTimeout(()=>{
+    btn.classList.remove('armed');
+    if(span) span.textContent = orig;
+    cardMenuArmTimer = null;
+  }, 3000);
+}
+function moveNoteToBin(note){
+  note.deleted = true;
+  if(library.activeId === note.id)
+    library.activeId = (library.notes.find(n => !n.deleted) || {}).id || null;
+  persistLibrary(); renderNotes(); renderFolders();
+}
+function deleteNoteForever(note){
+  library.notes = library.notes.filter(n => n.id !== note.id);
+  if(library.activeId === note.id)
+    library.activeId = (library.notes.find(n => !n.deleted) || {}).id || null;
+  persistLibrary(); renderNotes(); renderFolders();
+}
+function duplicateNoteFromHome(note){
+  const copy = JSON.parse(JSON.stringify(note));
+  copy.id = uid();
+  copy.name = (note.name || 'Untitled note') + ' copy';
+  copy.favorite = false; copy.shared = false; copy.deleted = false;
+  copy.createdAt = copy.updatedAt = Date.now();
+  (copy.pages || []).forEach(p => {
+    p.id = uid();
+    (p.objects || []).forEach(o => { o.id = uid(); });
+  });
+  (copy.recordings || []).forEach(r => { r.id = uid(); });
+  (copy.sources || []).forEach(x => { x.id = uid(); });
+  const idx = library.notes.indexOf(note);
+  library.notes.splice(idx > -1 ? idx + 1 : library.notes.length, 0, copy);
+  persistLibrary(); renderNotes(); renderFolders();
+  toast('Note ki copy ban gayi');
+}
+function showFolderPicker(note, anchor){
+  const m = cardMenuEl();
+  if(!m) return;
+  m.innerHTML = '';
+  m.appendChild(ncmItem('back', 'Peeche — sare options', { onClick: () => {
+    buildCardMenu(note, anchor);
+    positionCardMenu(anchor);
+  }}));
+  const head = document.createElement('div');
+  head.className = 'ncm-head';
+  head.textContent = 'Note kis folder me bhejun?';
+  m.appendChild(head);
+  const pick = folderId => {
+    note.folder = folderId;
+    note.updatedAt = Date.now();
+    closeCardMenu();
+    persistLibrary(); renderNotes(); renderFolders();
+    const f = folderId ? library.folders.find(x => x.id === folderId) : null;
+    toast(f ? ('“' + f.name + '” folder me move ho gaya') : 'No folder me move ho gaya');
+  };
+  m.appendChild(ncmItem('folder', 'No folder', { checked: !note.folder, onClick: () => pick(null) }));
+  if(!library.folders.length){
+    const d = document.createElement('div');
+    d.className = 'ncm-note';
+    d.textContent = 'Abhi koi folder nahi hai. Home par "+ Folder" button se bana sakte ho.';
+    m.appendChild(d);
+  }
+  for(const f of library.folders)
+    m.appendChild(ncmItem('folder', f.name, { checked: note.folder === f.id, onClick: () => pick(f.id) }));
+  positionCardMenu(anchor);
+}
+function buildCardMenu(note, anchor){
+  const m = cardMenuEl();
+  if(!m) return;
+  m.innerHTML = '';
+  const divider = () => {
+    const d = document.createElement('div');
+    d.className = 'ncm-divider';
+    m.appendChild(d);
+  };
+  if(note.deleted){
+    m.appendChild(ncmItem('restore', 'Restore karo (wapas lao)', { onClick: () => {
+      closeCardMenu();
+      note.deleted = false; note.updatedAt = Date.now();
+      persistLibrary(); renderNotes(); renderFolders();
+      toast('Note restored');
+    }}));
+    divider();
+    m.appendChild(ncmItem('trash', 'Delete forever', { danger: true, onClick: btn =>
+      armMenuItem(btn, 'Tap again to delete forever', () => {
+        closeCardMenu();
+        deleteNoteForever(note);
+        toast('Note deleted forever');
+      })}));
+    return;
+  }
+  m.appendChild(ncmItem('open', 'Open note', { onClick: () => {
+    closeCardMenu();
+    openNote(note.id);
+  }}));
+  m.appendChild(ncmItem('rename', 'Rename…', { onClick: () => {
+    closeCardMenu();
+    openRenameNoteModal(note);
+  }}));
+  divider();
+  m.appendChild(ncmItem('star', note.favorite ? 'Favorites se hatao' : 'Favorites me add karo', { checked: !!note.favorite, onClick: () => {
+    closeCardMenu();
+    note.favorite = !note.favorite; note.updatedAt = Date.now();
+    persistLibrary(); renderNotes();
+    toast(note.favorite ? 'Added to Favorites' : 'Removed from Favorites');
+  }}));
+  m.appendChild(ncmItem('share', note.shared ? 'Shared se hatao' : 'Shared mark karo', { checked: !!note.shared, onClick: () => {
+    closeCardMenu();
+    note.shared = !note.shared; note.updatedAt = Date.now();
+    persistLibrary(); renderNotes();
+    toast(note.shared ? 'Marked as Shared — find it under the Shared tab' : 'No longer shared');
+  }}));
+  divider();
+  m.appendChild(ncmItem('copy', 'Copy banao (Duplicate)', { onClick: () => {
+    closeCardMenu();
+    duplicateNoteFromHome(note);
+  }}));
+  m.appendChild(ncmItem('folder', 'Folder me move karo…', { onClick: () => showFolderPicker(note, anchor) }));
+  divider();
+  m.appendChild(ncmItem('backup', 'Backup download karo', { onClick: () => {
+    closeCardMenu();
+    exportNoteBackup(note);
+  }}));
+  m.appendChild(ncmItem('print', 'Print / PDF banao', { onClick: () => {
+    closeCardMenu();
+    printNotePages(note);
+  }}));
+  divider();
+  m.appendChild(ncmItem('trash', 'Delete (Bin me bhejo)', { danger: true, onClick: btn =>
+    armMenuItem(btn, 'Tap again to move to Bin', () => {
+      closeCardMenu();
+      moveNoteToBin(note);
+      toast('Note moved to Bin');
+    })}));
+}
+function toggleCardMenu(note, anchor){
+  const m = cardMenuEl();
+  if(!m) return;
+  if(!m.hidden && cardMenuNote === note && cardMenuAnchor === anchor){
+    closeCardMenu();
+    return;
+  }
+  cardMenuNote = note;
+  cardMenuAnchor = anchor;
+  buildCardMenu(note, anchor);
+  m.hidden = false;
+  positionCardMenu(anchor);
+}
+document.addEventListener('click', e => {
+  const m = cardMenuEl();
+  if(!m || m.hidden) return;
+  if(m.contains(e.target)) return;
+  if(cardMenuAnchor && cardMenuAnchor.contains(e.target)) return;
+  closeCardMenu();
+});
+document.addEventListener('keydown', e => {
+  if(e.key === 'Escape') closeCardMenu();
+});
+window.addEventListener('resize', closeCardMenu);
+document.addEventListener('scroll', () => {
+  const m = cardMenuEl();
+  if(m && !m.hidden) closeCardMenu();
+}, true);
+
+/* Rename note (card ⋯ menu se) */
+let renamingNoteId = null;
+function openRenameNoteModal(note){
+  renamingNoteId = note.id;
+  const input = document.getElementById('renameNoteInput');
+  if(input){
+    input.value = note.name || '';
+    if(input.focus) input.focus();
+    if(input.select) input.select();
+  }
+  const m = document.getElementById('renameNoteModal');
+  if(m) m.hidden = false;
+}
+function closeRenameNoteModal(){
+  const m = document.getElementById('renameNoteModal');
+  if(m) m.hidden = true;
+  renamingNoteId = null;
+}
+function saveRenameNote(){
+  const input = document.getElementById('renameNoteInput');
+  const name = input ? (input.value || '').trim() : '';
+  if(!name){ toast('Naam khaali nahi ho sakta'); return; }
+  const note = library.notes.find(n => n.id === renamingNoteId);
+  if(note){
+    note.name = name;
+    note.updatedAt = Date.now();
+    persistLibrary(); renderNotes();
+    if(state && state.id === note.id){
+      const t = document.getElementById('notebookTitle');
+      if(t) t.value = name;
+      document.title = name + ' — NotePad Pro';
+    }
+    toast('Note ka naam badal gaya');
+  }
+  closeRenameNoteModal();
+}
+const renameSaveBtn = document.getElementById('renameSaveBtn');
+if(renameSaveBtn) renameSaveBtn.addEventListener('click', saveRenameNote);
+const renameCancelBtn = document.getElementById('renameCancelBtn');
+if(renameCancelBtn) renameCancelBtn.addEventListener('click', closeRenameNoteModal);
+const renameBackdrop = document.querySelector('[data-close-rename]');
+if(renameBackdrop) renameBackdrop.addEventListener('click', closeRenameNoteModal);
+const renameInputEl = document.getElementById('renameNoteInput');
+if(renameInputEl) renameInputEl.addEventListener('keydown', e => {
+  if(e.key === 'Enter') saveRenameNote();
+});
 
 function renderFolders(){
   const list = $('#folderList'); if(!list) return;
@@ -4379,7 +4660,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.14';
+const APP_VERSION = '2.1.15';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';

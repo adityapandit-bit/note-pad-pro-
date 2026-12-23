@@ -48,6 +48,7 @@ or a mouse/finger.
 - Flip the stylus to its **eraser end** to rub out ink
 - A live pressure/tilt readout + brush cursor ring while you write
 - **Stylus only** mode: finger/mouse drags pan the page instead of writing
+- **3-dots menu on every note card** — Home par har note ke neeche ⋯ button: Open, Rename, Favorite, Shared, Copy (duplicate), Move to folder, Backup download, Print/PDF aur Bin bhejre ka Delete — bina note khole; Bin tab me wahi menu Restore/Delete forever deta hai
 - **21 papers** — Lined, Blank, Grid, Dots and Dark, plus Vintage Parchment, Kraft, Blueprint, Lined Diary (today's date drawn at the top), Blackboard, Whiteboard, Watercolor Wash, Japanese Washi, Cork Board, Starry Night (with moon), Sunset Glow, Ocean Calm waves, Forest, Retro Typewriter (seal watermark), Comic halftone and Onyx matte black
 - **Custom Paper Builder** — in the Paper section, design your own paper: background colour, line style (blank/lined/grid/dots) and line colour; saved papers get their own swatch and can be edited or deleted from the builder
 - Pinch to zoom, two-finger drag or Space+drag to pan, double-tap page to zoom
