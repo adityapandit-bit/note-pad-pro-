@@ -65,10 +65,12 @@
         "Each subject shows its exam date with a countdown (Maths 24 Dec se shuru)"
       ]
     },
-    "2.1.7": [
-      "8 pens inside: Pen, Ballpoint, Fountain pen, Pencil, Brush, Calligraphy, Marker aur Neon glow — pen ke paas wale chevron se chuno",
-      "Shape tools add hue: Line, Rectangle, Ellipse, Arrow — page par drag karo, Shift dabane se perfect square/circle",
-      "Ink aur smooth: pressure jitter filtering, finer curve sampling aur brush/fountain ki flowy width — likhne me zyada smooth feel"
-    ]
+    "2.1.7": {
+      "notes": [
+        "8 pens inside: Pen, Ballpoint, Fountain pen, Pencil, Brush, Calligraphy, Marker aur Neon glow — pen ke paas wale chevron se chuno",
+        "Shape tools add hue: Line, Rectangle, Ellipse, Arrow — page par drag karo, Shift dabane se perfect square/circle",
+        "Ink aur smooth: pressure jitter filtering, finer curve sampling aur brush/fountain ki flowy width — likhne me zyada smooth feel"
+      ]
+    }
   }
 }
