@@ -91,6 +91,23 @@ function normalizeNote(n){
   n.current = Math.min(Math.max(0, n.current|0), n.pages.length - 1);
   return n;
 }
+function normalizeSyllabus(s){
+  if(!s || typeof s !== 'object') return null;
+  s.id = s.id || uid();
+  s.name = (s.name || 'Syllabus').toString();
+  s.createdAt = s.createdAt || Date.now();
+  s.updatedAt = s.updatedAt || s.createdAt;
+  s.chapters = (Array.isArray(s.chapters) ? s.chapters : []).map(ch => {
+    const c = (ch && typeof ch === 'object') ? ch : {};
+    c.id = c.id || uid();
+    c.name = (c.name || 'Chapter').toString();
+    c.topics = (Array.isArray(c.topics) ? c.topics : [])
+      .filter(t => t && typeof t.title === 'string' && t.title.trim())
+      .map(t => ({ id: t.id || uid(), title: t.title, done: !!t.done }));
+    return c;
+  });
+  return s;
+}
 function loadLibrary(){
   try{
     const raw = localStorage.getItem(STORE_KEY);
@@ -99,6 +116,7 @@ function loadLibrary(){
       if(lib && Array.isArray(lib.notes)){
         lib.notes = lib.notes.filter(n => n && Array.isArray(n.pages)).map(normalizeNote);
         lib.folders = Array.isArray(lib.folders) ? lib.folders : [];
+        lib.syllabuses = (Array.isArray(lib.syllabuses) ? lib.syllabuses : []).map(normalizeSyllabus).filter(Boolean);
         lib.activeId = lib.activeId || (lib.notes[0] && lib.notes[0].id) || null;
         return lib;
       }
@@ -111,11 +129,11 @@ function loadLibrary(){
         const note = normalizeNote(Object.assign(s, {
           type:'handwritten', createdAt: Date.now(), updatedAt: Date.now()
         }));
-        return { notes:[note], activeId: note.id, folders: [] };
+        return { notes:[note], activeId: note.id, folders: [], syllabuses: [] };
       }
     }
   }catch(e){}
-  return { notes: [], activeId: null, folders: [] };
+  return { notes: [], activeId: null, folders: [], syllabuses: [] };
 }
 
 let library = loadLibrary();
@@ -1216,17 +1234,19 @@ function downloadJsonFile(filename, data){
   a.remove();
   setTimeout(()=>{ try{ URL.revokeObjectURL(a.href); }catch(e){} }, 4000);
 }
-function backupPayload(notes){
+function backupPayload(notes, syllabuses, folders){
   return {
     app: 'NotePadPro', kind: 'backup', version: 1,
     exportedAt: new Date().toISOString(),
-    notes: JSON.parse(JSON.stringify(notes))
+    notes: JSON.parse(JSON.stringify(notes)),
+    syllabuses: JSON.parse(JSON.stringify(syllabuses || [])),
+    folders: JSON.parse(JSON.stringify(folders || []))
   };
 }
 function exportAllBackup(){
   if(!library.notes.length){ toast('Backup karne ke liye koi note nahi hai'); return; }
   const stamp = new Date().toISOString().slice(0, 10);
-  downloadJsonFile(`notepad-pro-backup-${stamp}.json`, backupPayload(library.notes));
+  downloadJsonFile(`notepad-pro-backup-${stamp}.json`, backupPayload(library.notes, library.syllabuses, library.folders));
   toast('Backup download ho gaya — file ko safe jagah rakho');
 }
 function exportNoteBackup(){
@@ -1246,8 +1266,10 @@ async function importBackupFile(file){
   catch(e){ toast('Ye backup file sahi nahi hai'); return; }
   const incoming = Array.isArray(data) ? data
     : (data && Array.isArray(data.notes) ? data.notes
-    : (data && data.id && Array.isArray(data.pages) ? [data] : null));
-  if(!incoming || !incoming.length){
+    : (data && data.id && Array.isArray(data.pages) ? [data] : []));
+  const incomingSyllabuses = (data && !Array.isArray(data) && Array.isArray(data.syllabuses)) ? data.syllabuses : [];
+  const incomingFolders = (data && !Array.isArray(data) && Array.isArray(data.folders)) ? data.folders : [];
+  if(!incoming.length && !incomingSyllabuses.length){
     toast('NotePad Pro ki backup (.json) file choose karo');
     return;
   }
@@ -1267,10 +1289,29 @@ async function importBackupFile(file){
     library.notes.unshift(note);
     added++;
   }
-  if(!added){ toast('Backup file me koi valid note nahi mila'); return; }
+  let addedSyllabuses = 0;
+  for(const rawFolder of incomingFolders){
+    if(rawFolder && rawFolder.id && rawFolder.name && !library.folders.some(f => f.id === rawFolder.id))
+      library.folders.push({ id: rawFolder.id, name: String(rawFolder.name) });
+  }
+  for(const raw of incomingSyllabuses){
+    const syl = normalizeSyllabus(JSON.parse(JSON.stringify(raw)));
+    if(!syl) continue;
+    syl.id = uid();
+    syl.chapters.forEach(ch => {
+      ch.id = uid();
+      ch.topics.forEach(t => { t.id = uid(); });
+    });
+    library.syllabuses.unshift(syl);
+    addedSyllabuses++;
+  }
+  if(!added && !addedSyllabuses){ toast('Backup file me koi valid note ya syllabus nahi mila'); return; }
   persistLibrary();
-  renderNotes(); renderFolders();
-  toast(`${added} note${added > 1 ? 's' : ''} backup se restore ho ${added > 1 ? 'gaye' : 'gaya'}`);
+  renderNotes(); renderFolders(); renderSyllabuses();
+  const parts = [];
+  if(added) parts.push(`${added} note${added > 1 ? 's' : ''}`);
+  if(addedSyllabuses) parts.push(`${addedSyllabuses} syllabus`);
+  toast(`${parts.join(' aur ')} backup se restore ho ${added + addedSyllabuses > 1 ? 'gaye' : 'gaya'}`);
 }
 $('#exportBackupBtn').addEventListener('click', exportAllBackup);
 $('#exportNoteBackupBtn').addEventListener('click', exportNoteBackup);
@@ -1536,10 +1577,10 @@ function renderFolders(){
     b.addEventListener('click', onclick);
     list.appendChild(b);
   };
-  mk('All notes', !homeFolder, library.notes.filter(n => !n.deleted).length, ()=>{ homeFolder = null; renderFolders(); renderNotes(); });
+  mk('All notes', !homeFolder, library.notes.filter(n => !n.deleted).length, ()=>{ homeFolder = null; setHomeScreen('notes'); renderFolders(); renderNotes(); });
   for(const f of library.folders){
     mk(f.name, homeFolder === f.id, library.notes.filter(n => !n.deleted && n.folder === f.id).length,
-      ()=>{ homeFolder = homeFolder === f.id ? null : f.id; renderFolders(); renderNotes(); });
+      ()=>{ homeFolder = homeFolder === f.id ? null : f.id; setHomeScreen('notes'); renderFolders(); renderNotes(); });
   }
 }
 
@@ -1596,6 +1637,7 @@ function exitToHome(){
   $('#showToolbarBtn').hidden = true;
   document.body.classList.remove('nav-open'); $('#sideScrim').hidden = true;
   document.title = 'NotePad Pro — Handwrite notes';
+  setHomeScreen('notes');
   renderFolders(); renderNotes();
 }
 function deleteCurrentNote(){
@@ -1651,17 +1693,19 @@ $('#navHome').addEventListener('click', ()=>{
   homeTab = 'all'; homeFolder = null; homeQuery = '';
   $('#homeSearchInput').value = ''; $('#homeSearchWrap').hidden = true;
   document.querySelectorAll('.home-tab').forEach(x => x.classList.toggle('active', x.dataset.tab === 'all'));
+  setHomeScreen('notes');
   closeSideNav(); renderFolders(); renderNotes();
 });
 $('#navAsk').addEventListener('click', ()=>{
   homeTab = 'all';
   document.querySelectorAll('.home-tab').forEach(x => x.classList.toggle('active', x.dataset.tab === 'all'));
+  setHomeScreen('notes');
   const wrap = $('#homeSearchWrap');
   wrap.hidden = false;
   const inp = $('#homeSearchInput'); inp.placeholder = 'Ask your notes…'; inp.focus();
   closeSideNav(); renderNotes();
 });
-$('#navDiscover').addEventListener('click', ()=>{ closeSideNav(); $('#helpModal').hidden = false; });
+$('#navDiscover').addEventListener('click', ()=>{ setHomeScreen('notes'); closeSideNav(); $('#helpModal').hidden = false; });
 
 /* ---------- Create sheet & actions ---------- */
 const createSheet = $('#createSheet');
@@ -2103,16 +2147,31 @@ let folderContext = 'folder-only';
 const folderModal = $('#folderModal');
 function openFolderModal(ctx){
   folderContext = ctx;
-  $('#folderNameInput').value = '';
+  const isSyllabus = ctx === 'syllabus-create';
+  const titleEl = $('#folderModalTitle'), submitEl = $('#folderSubmit'), inputEl = $('#folderNameInput');
+  if(titleEl) titleEl.textContent = isSyllabus ? 'New syllabus' : 'New folder';
+  if(submitEl) submitEl.textContent = isSyllabus ? 'Create syllabus' : 'Create folder';
+  inputEl.placeholder = isSyllabus ? 'e.g. Physics, Maths, History' : 'e.g. Work, Study, Ideas';
+  inputEl.value = '';
   folderModal.hidden = false;
-  setTimeout(()=> $('#folderNameInput').focus(), 60);
+  setTimeout(()=> inputEl.focus(), 60);
 }
 function closeFolderModal(){ folderModal.hidden = true; }
 $('#folderCancel').addEventListener('click', closeFolderModal);
 folderModal.querySelector('[data-close-folder]').addEventListener('click', closeFolderModal);
 function submitFolder(){
   const name = $('#folderNameInput').value.trim();
-  if(!name){ toast('Give the folder a name'); return; }
+  if(!name){ toast(folderContext === 'syllabus-create' ? 'Syllabus ka naam do' : 'Give the folder a name'); return; }
+  if(folderContext === 'syllabus-create'){
+    const syl = { id: uid(), name, createdAt: Date.now(), updatedAt: Date.now(), chapters: [] };
+    library.syllabuses.push(syl);
+    persistLibrary();
+    closeFolderModal();
+    setHomeScreen('syllabus');
+    renderSyllabuses();
+    toast(`Syllabus “${name}” ban gaya — ab chapters add karo`);
+    return;
+  }
   const folder = { id: uid(), name };
   library.folders.push(folder);
   persistLibrary();
@@ -2129,6 +2188,270 @@ function submitFolder(){
 $('#folderSubmit').addEventListener('click', submitFolder);
 $('#folderNameInput').addEventListener('keydown', e =>{ if(e.key === 'Enter') submitFolder(); });
 $('#addFolderBtn').addEventListener('click', ()=> openFolderModal('folder-only'));
+
+/* ---------- Syllabus tracker ---------- */
+const SYLLABUS_COLORS = [
+  'linear-gradient(145deg,#5b9dff,#7a5cff)',
+  'linear-gradient(145deg,#8fd95f,#4fae3a)',
+  'linear-gradient(145deg,#ff8a6b,#f2485c)',
+  'linear-gradient(145deg,#b79cff,#7a4ff0)',
+  'linear-gradient(145deg,#3fd2e0,#1787c9)',
+  'linear-gradient(145deg,#ffc24d,#f0762e)'
+];
+let homeScreen = 'notes';
+function setHomeScreen(screen){
+  homeScreen = screen;
+  const syl = screen === 'syllabus';
+  document.body.classList.toggle('syllabus-mode', syl);
+  const view = $('#syllabusView');
+  if(view) view.hidden = !syl;
+  const navHome = $('#navHome'), navSyl = $('#navSyllabus');
+  if(navHome) navHome.classList.toggle('active', !syl);
+  if(navSyl) navSyl.classList.toggle('active', syl);
+  if(syl) renderSyllabuses();
+}
+function syllabusStats(s){
+  let total = 0, done = 0;
+  (s.chapters || []).forEach(ch => (ch.topics || []).forEach(t => { total++; if(t.done) done++; }));
+  return { total, done, pct: total ? Math.round(done / total * 100) : 0 };
+}
+function overallSyllabusStats(){
+  let total = 0, done = 0;
+  library.syllabuses.forEach(s => { const st = syllabusStats(s); total += st.total; done += st.done; });
+  return { total, done, pct: total ? Math.round(done / total * 100) : 0 };
+}
+function findSyllabus(id){ return library.syllabuses.find(s => s.id === id) || null; }
+function findChapter(syl, id){ return syl ? (syl.chapters.find(c => c.id === id) || null) : null; }
+const SYL_CHEVRON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
+const SYL_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1-2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+function renderSyllabuses(){
+  const list = $('#syllabusList');
+  if(!list) return;
+  const overall = overallSyllabusStats();
+  const summary = $('#syllabusSummary');
+  if(summary){
+    summary.textContent = overall.total
+      ? `${overall.done}/${overall.total} topics done across ${library.syllabuses.length} syllabus${library.syllabuses.length > 1 ? 'es' : ''} — ${overall.pct}% complete`
+      : 'Subject-wise chapters aur topics track karo.';
+  }
+  const overallBox = $('#syllabusOverall'), overallFill = $('#syllabusOverallFill'), overallText = $('#syllabusOverallText');
+  if(overallBox){
+    overallBox.hidden = !overall.total;
+    if(overallFill) overallFill.style.width = overall.pct + '%';
+    if(overallText) overallText.textContent = `${overall.pct}% · ${overall.done}/${overall.total} topics`;
+  }
+  const badge = $('#syllabusNavBadge');
+  if(badge){
+    badge.hidden = !overall.total;
+    badge.textContent = overall.pct + '%';
+  }
+  const empty = $('#syllabusEmpty');
+  if(empty) empty.hidden = library.syllabuses.length > 0;
+  list.innerHTML = '';
+
+  library.syllabuses.forEach((syl, sylIndex) => {
+    const st = syllabusStats(syl);
+    const card = document.createElement('article');
+    card.className = 'syl-card';
+    card.dataset.syllabusId = syl.id;
+
+    const head = document.createElement('div');
+    head.className = 'syl-card-head';
+    const dot = document.createElement('span');
+    dot.className = 'syl-dot';
+    dot.style.background = SYLLABUS_COLORS[sylIndex % SYLLABUS_COLORS.length];
+    const titles = document.createElement('div');
+    titles.className = 'syl-card-titles';
+    const h3 = document.createElement('h3');
+    h3.textContent = syl.name;
+    const meta = document.createElement('p');
+    meta.textContent = `${syl.chapters.length} chapter${syl.chapters.length !== 1 ? 's' : ''} · ${st.done}/${st.total} topics · ${st.pct}%`;
+    titles.append(h3, meta);
+    const prog = document.createElement('div');
+    prog.className = 'syl-progress';
+    const progFill = document.createElement('i');
+    progFill.style.width = st.pct + '%';
+    prog.appendChild(progFill);
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'syl-icon-btn syl-toggle';
+    toggleBtn.dataset.action = 'toggle';
+    toggleBtn.setAttribute('aria-label', 'Collapse or expand syllabus');
+    toggleBtn.innerHTML = SYL_CHEVRON;
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'syl-icon-btn';
+    delBtn.dataset.action = 'delete-syllabus';
+    delBtn.setAttribute('aria-label', `Delete syllabus ${syl.name}`);
+    delBtn.title = 'Delete syllabus';
+    delBtn.innerHTML = SYL_TRASH;
+    head.append(dot, titles, prog, toggleBtn, delBtn);
+    card.appendChild(head);
+
+    const chaptersBox = document.createElement('div');
+    chaptersBox.className = 'syl-chapters';
+    syl.chapters.forEach(ch => {
+      const chDone = ch.topics.filter(t => t.done).length;
+      const chBox = document.createElement('div');
+      chBox.className = 'syl-chapter';
+      const chHead = document.createElement('div');
+      chHead.className = 'syl-chapter-head';
+      const chTitle = document.createElement('h4');
+      chTitle.textContent = ch.name;
+      const chMeta = document.createElement('span');
+      chMeta.className = 'syl-chapter-meta';
+      chMeta.textContent = `${chDone}/${ch.topics.length}`;
+      const chDel = document.createElement('button');
+      chDel.type = 'button';
+      chDel.className = 'syl-chapter-del';
+      chDel.dataset.action = 'delete-chapter';
+      chDel.dataset.chapterId = ch.id;
+      chDel.setAttribute('aria-label', `Delete chapter ${ch.name}`);
+      chDel.textContent = '×';
+      chHead.append(chTitle, chMeta, chDel);
+      chBox.appendChild(chHead);
+
+      ch.topics.forEach(topic => {
+        const row = document.createElement('label');
+        row.className = 'syl-topic' + (topic.done ? ' done' : '');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = !!topic.done;
+        cb.dataset.topicToggle = topic.id;
+        cb.dataset.chapterId = ch.id;
+        const box = document.createElement('span');
+        box.className = 'syl-box';
+        const title = document.createElement('span');
+        title.className = 'syl-topic-title';
+        title.textContent = topic.title;
+        const tDel = document.createElement('button');
+        tDel.type = 'button';
+        tDel.className = 'syl-topic-del';
+        tDel.dataset.action = 'delete-topic';
+        tDel.dataset.chapterId = ch.id;
+        tDel.dataset.topicId = topic.id;
+        tDel.setAttribute('aria-label', `Delete topic ${topic.title}`);
+        tDel.textContent = '×';
+        row.append(cb, box, title, tDel);
+        chBox.appendChild(row);
+      });
+
+      const addForm = document.createElement('form');
+      addForm.className = 'syl-add-topic';
+      addForm.dataset.sylForm = 'topic';
+      addForm.dataset.chapterAdd = ch.id;
+      const addInput = document.createElement('input');
+      addInput.type = 'text';
+      addInput.placeholder = 'Add topic… e.g. Laws of Motion';
+      addInput.setAttribute('aria-label', `Add topic to ${ch.name}`);
+      const addBtn = document.createElement('button');
+      addBtn.type = 'submit';
+      addBtn.textContent = 'Add';
+      addForm.append(addInput, addBtn);
+      chBox.appendChild(addForm);
+      chaptersBox.appendChild(chBox);
+    });
+
+    const chForm = document.createElement('form');
+    chForm.className = 'syl-add-chapter';
+    chForm.dataset.sylForm = 'chapter';
+    chForm.dataset.chapterAddNew = syl.id;
+    const chInput = document.createElement('input');
+    chInput.type = 'text';
+    chInput.placeholder = 'New chapter name…';
+    chInput.setAttribute('aria-label', `New chapter in ${syl.name}`);
+    const chBtn = document.createElement('button');
+    chBtn.type = 'submit';
+    chBtn.textContent = '+ Chapter';
+    chForm.append(chInput, chBtn);
+    chaptersBox.appendChild(chForm);
+    card.appendChild(chaptersBox);
+    list.appendChild(card);
+  });
+}
+function armSyllabusDelete(btn, action){
+  if(btn.dataset.armed === '1'){ action(); return; }
+  btn.dataset.armed = '1';
+  btn.classList.add('armed');
+  const oldHtml = btn.innerHTML;
+  btn.textContent = 'Sure?';
+  setTimeout(()=>{ if(btn.isConnected){ btn.dataset.armed = ''; btn.classList.remove('armed'); btn.innerHTML = oldHtml; } }, 2600);
+}
+const syllabusListEl = $('#syllabusList');
+if(syllabusListEl){
+  syllabusListEl.addEventListener('change', e => {
+    const cb = e.target.closest('input[data-topic-toggle]');
+    if(!cb) return;
+    const card = cb.closest('[data-syllabus-id]');
+    const syl = findSyllabus(card && card.dataset.syllabusId);
+    const ch = findChapter(syl, cb.dataset.chapterId);
+    const topic = ch && ch.topics.find(t => t.id === cb.dataset.topicToggle);
+    if(!topic) return;
+    topic.done = !!cb.checked;
+    syl.updatedAt = Date.now();
+    persistLibrary();
+    renderSyllabuses();
+  });
+  syllabusListEl.addEventListener('submit', e => {
+    const form = e.target.closest('form[data-syl-form]');
+    if(!form) return;
+    e.preventDefault();
+    const input = form.querySelector('input');
+    const value = input ? input.value.trim() : '';
+    const card = form.closest('[data-syllabus-id]');
+    const syl = findSyllabus(card && card.dataset.syllabusId);
+    if(!syl || !value){ if(input) input.focus(); return; }
+    if(form.dataset.sylForm === 'chapter'){
+      syl.chapters.push({ id: uid(), name: value, topics: [] });
+      syl.updatedAt = Date.now();
+      persistLibrary();
+      renderSyllabuses();
+      const next = syllabusListEl.querySelector(`[data-chapter-add-new="${syl.id}"] input`);
+      if(next) next.focus();
+    } else {
+      const ch = findChapter(syl, form.dataset.chapterAdd);
+      if(!ch) return;
+      ch.topics.push({ id: uid(), title: value, done: false });
+      syl.updatedAt = Date.now();
+      persistLibrary();
+      renderSyllabuses();
+      const next = syllabusListEl.querySelector(`[data-chapter-add="${ch.id}"] input`);
+      if(next) next.focus();
+    }
+  });
+  syllabusListEl.addEventListener('click', e => {
+    const btn = e.target.closest('[data-action]');
+    if(!btn) return;
+    const card = btn.closest('[data-syllabus-id]');
+    const syl = findSyllabus(card && card.dataset.syllabusId);
+    if(!syl) return;
+    const action = btn.dataset.action;
+    if(action === 'toggle'){
+      card.classList.toggle('collapsed');
+    } else if(action === 'delete-topic'){
+      const ch = findChapter(syl, btn.dataset.chapterId);
+      if(ch) ch.topics = ch.topics.filter(t => t.id !== btn.dataset.topicId);
+      syl.updatedAt = Date.now();
+      persistLibrary(); renderSyllabuses();
+    } else if(action === 'delete-chapter'){
+      armSyllabusDelete(btn, () => {
+        syl.chapters = syl.chapters.filter(c => c.id !== btn.dataset.chapterId);
+        syl.updatedAt = Date.now();
+        persistLibrary(); renderSyllabuses();
+        toast('Chapter delete ho gaya');
+      });
+    } else if(action === 'delete-syllabus'){
+      armSyllabusDelete(btn, () => {
+        library.syllabuses = library.syllabuses.filter(s => s.id !== syl.id);
+        persistLibrary(); renderSyllabuses();
+        toast('Syllabus delete ho gaya');
+      });
+    }
+  });
+}
+document.querySelectorAll('.syl-new-btn').forEach(b =>
+  b.addEventListener('click', ()=> openFolderModal('syllabus-create')));
+$('#navSyllabus').addEventListener('click', ()=>{ setHomeScreen('syllabus'); closeSideNav(); });
 
 /* ---------- Audio recorder ---------- */
 const recorderModal = $('#recorderModal');
@@ -2344,7 +2667,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.4';
+const APP_VERSION = '2.1.5';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';

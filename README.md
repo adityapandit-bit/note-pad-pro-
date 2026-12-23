@@ -131,7 +131,15 @@ use **Backup all notes** (Home sidebar) or **Backup this note** (editor `⋯`
 menu) to download a `.json` backup file, and **Import backup** (Home sidebar)
 to restore it — imported notes always come back as fresh copies, never
 overwriting what you already have. **Print / save as PDF** includes every page
-of the notebook.
+of the notebook. Backups also carry your **Syllabus** trackers and folders.
+
+## Syllabus tracker
+
+The sidebar’s **Syllabus** section keeps one syllabus per subject (like a
+folder for your course): add chapters, add topics under each chapter, tick
+them off as you study, and watch per-subject and overall progress bars fill.
+The sidebar badge shows your overall completion at a glance, and syllabuses
+are saved with the library (and included in backups).
 
 ## Auto-update
 

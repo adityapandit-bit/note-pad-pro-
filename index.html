@@ -33,6 +33,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="5" cy="19" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="19" r="1.6" fill="currentColor" stroke="none"/></svg>
         <span>Discover</span>
       </button>
+      <button class="side-item" id="navSyllabus">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        <span>Syllabus</span>
+        <span id="syllabusNavBadge" class="side-badge" hidden>0%</span>
+      </button>
 
       <div class="side-head">
         <span>Tags</span>
@@ -141,6 +146,29 @@
     <section id="notesWrap" hidden>
       <div id="notesGrid"></div>
       <p id="notesEmptyMsg" hidden></p>
+    </section>
+
+    <section id="syllabusView" hidden aria-label="Syllabus tracker">
+      <div class="syl-head">
+        <div>
+          <h1 class="syl-title">Syllabus</h1>
+          <p class="syl-sub" id="syllabusSummary">Subject-wise chapters aur topics track karo.</p>
+        </div>
+        <button class="btn-primary syl-new-btn">+ New syllabus</button>
+      </div>
+      <div class="syl-overall" id="syllabusOverall" hidden>
+        <div class="syl-overall-bar"><i id="syllabusOverallFill"></i></div>
+        <span id="syllabusOverallText"></span>
+      </div>
+      <div id="syllabusList"></div>
+      <div id="syllabusEmpty" class="syl-empty" hidden>
+        <div class="syl-empty-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        </div>
+        <h2>Abhi koi syllabus nahi hai</h2>
+        <p>Apna pehla syllabus banao — subject ka naam do, chapters add karo, topics tick karke progress dekho.</p>
+        <button class="btn-primary syl-new-btn">+ New syllabus</button>
+      </div>
     </section>
   </main>
 
@@ -512,7 +540,7 @@
 <div id="folderModal" class="modal" hidden>
   <div class="modal-backdrop" data-close-folder></div>
   <div class="modal-card" role="dialog" aria-modal="true" aria-label="New folder">
-    <h2>New folder</h2>
+    <h2 id="folderModalTitle">New folder</h2>
     <label>Name
       <input id="folderNameInput" type="text" placeholder="e.g. Work, Study, Ideas">
     </label>
