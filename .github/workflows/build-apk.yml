@@ -1,10 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it + update.json to the v2.1.15
+# Java + the Android SDK) and attaches it + update.json to the v2.1.16
 # GitHub Release. Installed apps poll update.json (via releases/latest)
 # and self-update from the popup:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.15
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.16
 
 on:
   push:
@@ -81,18 +81,18 @@ jobs:
           python3 scripts/make-update-json.py NotePad-Pro.apk update.json
           cat update.json
 
-      - name: Attach APK to the v2.1.15 release
+      - name: Attach APK to the v2.1.16 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.15
+          tag_name: v2.1.16
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.15 — 3-dots menu on every note card
+          name: NotePad Pro v2.1.16 — 10 new flowing-orb themes incl. interactive Stylus Wave
           body: |
-            NotePad Pro v2.1.15 (debug-signed APK for sideload installation)
+            NotePad Pro v2.1.16 (debug-signed APK for sideload installation)
 
             New in this release:
-            - Every note card on Home now has a 3-dots (⋯) button at the bottom-right with its own options: Open, Rename, Favorite, Shared, Duplicate (copy), Move to folder, Backup download, Print/PDF and Delete
-            - Delete from the card menu sends the note to Bin (two-tap confirm, same as before); in the Bin tab the same dots menu offers Restore and Delete forever
+            - 10 new flowing-orb themes in the Theme dots (Home sidebar + editor settings): Aurora Ambient, Ethereal Pearl (light), Cosmic Nebula OLED, Amber Horizon, Bioluminescent Abyss, Matcha & Morning Dew, Cyberpunk Fluid, Velvet Twilight and Monochrome Smoke — each with its own orb colours, panel tints and drift tempo (Abyss orbs breathe slowly, Cyberpunk orbs race with an electric glitch)
+            - Interactive Stylus Wave: in this theme the glowing orbs gently move away from your stylus/mouse tip as you write or navigate (auto-off for reduced-motion users)
 
             - Class 10 Pre-Board 2026 syllabus pre-loaded and organised subject-wise in exam-date order (Maths 24 Dec → AI/PAT 5 Jan)
             - English, Hindi, Sanskrit, Science, Social Science, AI and PAT chapters & topics ready to tick off

@@ -1,5 +1,5 @@
 {
-  "latest": "2.1.15",
+  "latest": "2.1.16",
   "force": false,
   "releases": {
     "2.0.0": {
@@ -124,6 +124,12 @@
       "notes": [
         "Har note card ke neeche 3-dots (⋯) menu — bina note khole Open, Rename, Favorite, Shared, Copy banao, Folder me move, Backup, Print/PDF aur Delete",
         "Delete card menu se bhi Bin me jata hai (2-baar tap confirm); Bin tab me dots menu me Restore aur Delete forever bhi milenge"
+      ]
+    },
+    "2.1.16": {
+      "notes": [
+        "10 naye flowing-orb themes: Aurora Ambient, Ethereal Pearl, Cosmic Nebula (OLED black), Amber Horizon, Bioluminescent Abyss, Matcha Zen, Cyberpunk Fluid, Velvet Twilight, Monochrome Smoke — Theme dots se kabhi bhi badlo, choice hamesha yaad rehti hai",
+        "Interactive Stylus Wave: is theme me stylus ghumane par glowing orbs tip se door hat-te hain — likhte waqt liquid effect try karo"
       ]
     }
   }

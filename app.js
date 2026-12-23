@@ -2312,7 +2312,7 @@ if(textFontSelect) textFontSelect.addEventListener('change', ()=>{
 syncTextFontSelect();
 
 /* ---------------- Themes (dark / light / ocean / grape) ---------------- */
-const APP_THEMES = ['dark', 'light', 'ocean', 'grape'];
+const APP_THEMES = ['dark', 'light', 'ocean', 'grape', 'aurora', 'pearl', 'nebula', 'kinetic', 'amber', 'abyss', 'matcha', 'cyberpunk', 'velvet', 'mono'];
 function applyTheme(name, save){
   if(!APP_THEMES.includes(name)) name = 'dark';
   document.documentElement.dataset.theme = name;
@@ -2321,6 +2321,36 @@ function applyTheme(name, save){
 }
 document.querySelectorAll('.theme-dot').forEach(b => b.addEventListener('click', ()=> applyTheme(b.dataset.theme)));
 applyTheme(localStorage.getItem('np_theme') || document.documentElement.dataset.theme || 'dark', false);
+
+/* Kinetic theme (Interactive Stylus Wave): glowing orbs stylus/mouse tip se
+   door hat-te hain — CSS `translate` property float animation ke saath compose
+   hota hai, isliye drift bebas nahi hota. Reduced-motion par band. */
+const kineticOrbs = Array.from(document.querySelectorAll('.bg-orbs i'));
+const KINETIC_ANCHORS = [[0.13, 0.14], [0.89, 0.56], [0.51, 0.93]];
+let kinPointer = null, kinRaf = false;
+const kinReducedMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+function kineticStep(){
+  kinRaf = false;
+  if(document.documentElement.dataset.theme !== 'kinetic' || !kinPointer) return;
+  const R = 330, MAXPUSH = 150;
+  kineticOrbs.forEach((orb, i) => {
+    const a = KINETIC_ANCHORS[i] || [0.5, 0.5];
+    const ax = a[0] * window.innerWidth, ay = a[1] * window.innerHeight;
+    let dx = ax - kinPointer.x, dy = ay - kinPointer.y;
+    let d = Math.hypot(dx, dy);
+    if(d < 1){ dx = 1; dy = 0; d = 1; }
+    const push = d < R ? (1 - d / R) * MAXPUSH : 0;
+    orb.style.setProperty('--kx' + (i + 1), (dx / d * push).toFixed(1) + 'px');
+    orb.style.setProperty('--ky' + (i + 1), (dy / d * push).toFixed(1) + 'px');
+  });
+}
+if(!kinReducedMotion){
+  window.addEventListener('pointermove', e => {
+    if(document.documentElement.dataset.theme !== 'kinetic') return;
+    kinPointer = { x: e.clientX, y: e.clientY };
+    if(!kinRaf){ kinRaf = true; requestAnimationFrame(kineticStep); }
+  }, { passive: true });
+}
 
 /* ---------------- Board exam countdown (Home widget) ---------------- */
 const BOARD_DATE_KEY = 'np_boardDate';
@@ -4660,7 +4690,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.15';
+const APP_VERSION = '2.1.16';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
