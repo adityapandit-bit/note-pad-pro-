@@ -1281,3 +1281,62 @@ body{transition:background-color .35s ease}
   .bg-orbs i{animation:none}
   .note-card,.syl-card,#pagesPanel,.sheet-card,.modal-card,.flyout,#pageStack.page-in{animation:none}
 }
+
+/* ================= V2.1.11: RULER, TAPE UI, SEARCH, BOARD COUNTDOWN ================= */
+.btn-secondary{
+  padding:10px 18px;border-radius:999px;font-weight:600;font-size:13.5px;
+  background:var(--panel-3);color:var(--text);border:1px solid var(--line-2);cursor:pointer;
+}
+.btn-secondary:hover{border-color:var(--blue)}
+.board-widget{
+  margin:16px 0 4px;display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:15px 18px;border-radius:18px;cursor:pointer;color:#fff;
+  background:linear-gradient(120deg,var(--blue),#7c5cff);
+  box-shadow:0 14px 34px rgba(80,110,255,.35);
+  transition:transform .16s ease,box-shadow .16s ease;
+}
+.board-widget:hover{transform:translateY(-2px);box-shadow:0 18px 40px rgba(80,110,255,.45)}
+.board-widget-main{display:flex;align-items:center;gap:14px}
+.board-days{font-size:36px;font-weight:800;line-height:1;min-width:52px;text-align:center}
+.board-label{font-weight:700;font-size:15px}
+.board-date{opacity:.88;font-size:12.5px;margin-top:3px}
+.board-edit{
+  width:40px;height:40px;flex:0 0 40px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(255,255,255,.22);color:#fff;
+}
+.board-edit svg{width:20px;height:20px}
+#rulerBtn.active{background:linear-gradient(135deg,var(--blue),#7c5cff);color:#fff;box-shadow:0 0 14px rgba(91,140,255,.45)}
+.fill-btn.active{background:linear-gradient(135deg,var(--blue),#7c5cff);color:#fff;border-color:transparent;box-shadow:0 0 14px rgba(91,140,255,.45)}
+#rulerEl{
+  position:absolute;left:0;top:0;height:46px;z-index:6;touch-action:none;cursor:grab;
+  border-radius:8px;border:1px solid #8fa3b8;opacity:.95;
+  background:linear-gradient(180deg,#fbfcfe,#e6ecf3);
+  box-shadow:0 10px 26px rgba(15,23,42,.35);
+}
+#rulerEl::before{
+  content:'';position:absolute;left:10px;right:10px;top:0;height:13px;
+  background:repeating-linear-gradient(90deg,rgba(30,41,59,.6) 0 1px,transparent 1px 12px);
+}
+#rulerEl::after{
+  content:'';position:absolute;left:10px;right:10px;bottom:0;height:9px;
+  background:repeating-linear-gradient(90deg,rgba(30,41,59,.35) 0 1px,transparent 1px 24px);
+}
+.ruler-label{position:absolute;left:12px;bottom:3px;font:600 10px system-ui,sans-serif;color:#64748b;letter-spacing:.04em}
+.ruler-knob{
+  position:absolute;right:-16px;top:50%;width:32px;height:32px;margin-top:-16px;border-radius:50%;
+  background:linear-gradient(135deg,var(--blue),#7c5cff);display:grid;place-items:center;color:#fff;
+  cursor:grab;box-shadow:0 6px 16px rgba(15,23,42,.4);touch-action:none;
+}
+.ruler-knob svg{width:17px;height:17px}
+.hw-status{color:var(--faint);font-size:12.5px;min-height:17px;margin:8px 0 0}
+.hw-results{display:flex;flex-direction:column;gap:8px;margin-top:10px;max-height:46vh;overflow-y:auto}
+.hw-result{
+  text-align:left;padding:11px 13px;border-radius:14px;width:100%;
+  background:var(--panel-3);border:1px solid var(--line);color:var(--text);cursor:pointer;
+  transition:transform .13s ease,border-color .13s ease;
+}
+.hw-result:hover{transform:translateY(-1px);border-color:var(--blue)}
+.hw-result b{display:block;font-size:14px;margin-bottom:3px}
+.hw-result span{color:var(--muted);font-size:12.5px;line-height:1.45}
+.hw-result mark{background:rgba(245,185,66,.45);color:inherit;border-radius:3px;padding:0 1px}
+.modal-sub{color:var(--muted);font-size:13px;line-height:1.55;margin:-4px 0 12px}

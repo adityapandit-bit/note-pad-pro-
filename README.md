@@ -39,7 +39,9 @@ or a mouse/finger.
 - **4 themes** — Dark (default), White/Light, Ocean and Grape, from the sidebar **Theme** dots or Stylus settings; the choice applies app-wide and survives restarts. Behind everything, three soft colour orbs drift slowly (tinted per theme) — a calm moving background that never sits over the page itself
 - **Smooth motion** — panels, sheets and menus slide on one springy easing curve, note cards glide in staggered, zoom buttons and page switches animate instead of snapping, and hiding the toolbars slides them away; everything settles instantly with `prefers-reduced-motion`
 - **8 pens** — tap the chevron next to the pen button (or the keyboard): Pen (`P`), Ballpoint (`B`, fine steady biro line), Fountain pen (`F`, flex nib — thick downstrokes, thin upstrokes), Pencil (`N`), Brush (`R`, thickens with pressure/tilt and thins when flicked fast), Calligraphy (`C`, broad-edge nib — thick across the edge, hairlines along it), Marker (`M`) and Neon glow (`G`, glowing ink)
-- **Shape tools** — Line, Rectangle, Ellipse, Arrow from the shapes chevron: drag on the page to draw, hold **Shift** for perfect squares/circles and horizontal/vertical lines
+- **Shape tools** — Line, Rectangle, Ellipse, Arrow from the shapes chevron: drag on the page to draw, hold **Shift** for perfect squares/circles and horizontal/vertical lines; the droplet **Fill** button in the tool options fills rectangles/ellipses with the ink colour
+- **Virtual ruler** — tap the ruler button, drag it around, twist the round knob to rotate: pen strokes snap perfectly straight along its angle, like a real straight-edge (position/angle remembered)
+- **Washi tape** — drag to stick a serrated, patterned tape strip (stripes/dots/checker) in rotating colours; move it with the lasso, erase it like ink
 - Pressure-sensitive line width (press harder → thicker ink) and tilt widening, with a **Pressure sensitivity** slider (50–200%) in Stylus settings — low keeps the line even and thin, high makes it expressive
 - Every hardware pen sample is used (`getCoalescedEvents`); **Natural ink** draws a live midpoint curve with distance-smoothed pressure width and tapered ends, then replays that same curve when the pen lifts — sharp corners stay sharp, and Stylus settings can turn it off for the exact raw path
 - **Palm rejection** — rest your hand on the screen; only the pen writes
@@ -59,6 +61,9 @@ or a mouse/finger.
 - **Real PDF import** — pick a PDF (File, or attach from Sources) and each page
   becomes a writable notebook page (up to 20 pages per import, via PDF.js).
   Write on top of the printed page just like a scanned sheet.
+- **Search all handwriting** — sidebar **Search writing** reads every note with OCR (cached per page) and finds the word you type; tap a result to jump straight to that page
+- **Templates** — create sheet adds ready **Cornell Notes**, **Weekly Timetable** and **Weekly Planner** pages with the grid already drawn
+- **Boards countdown** — a widget on Home counts down to your Class 10 board exams (tap it to change the date; defaults to 15 Feb 2027)
 - **Lasso tool (`L`)** — circle strokes/text/images to select them: drag to move,
   drag the corner handle to resize, duplicate or delete (keyboard `Del`). Fully undoable.
 - **Audio ↔ writing sync** — strokes written while a recording runs are timestamped

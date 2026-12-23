@@ -40,6 +40,10 @@
         <span>Syllabus</span>
         <span id="syllabusNavBadge" class="side-badge" hidden>0%</span>
       </button>
+      <button class="side-item" id="navSearch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>Search writing</span>
+      </button>
 
       <div class="side-head">
         <span>Tags</span>
@@ -89,6 +93,19 @@
 
     <h1 id="greetingTitle">Good afternoon</h1>
     <p id="greetingSub">Anything on your mind?</p>
+
+    <div id="boardWidget" class="board-widget" role="button" title="Tap to change the board exam date">
+      <div class="board-widget-main">
+        <span id="boardDays" class="board-days">—</span>
+        <div>
+          <div class="board-label">days to Class 10 Boards</div>
+          <div id="boardDateLabel" class="board-date"></div>
+        </div>
+      </div>
+      <span class="board-edit" title="Change board date">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+      </span>
+    </div>
 
     <div class="home-tabsrow">
       <div class="home-tabs" role="tablist">
@@ -369,6 +386,12 @@
       <button id="shapeMenuBtn" class="icon-btn flyout-toggle" title="Shapes — line, rectangle, ellipse, arrow" aria-label="Shapes">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
       </button>
+      <button class="tool-btn" data-tool="tape" title="Washi tape — drag to stick a coloured tape strip" aria-label="Washi tape">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="14" r="6"/><circle cx="10" cy="14" r="2.2"/><path d="M14.5 10.5 21 4"/></svg>
+      </button>
+      <button id="rulerBtn" class="icon-btn" title="Ruler — drag it to move, round knob to rotate; pen strokes snap straight along its angle" aria-label="Ruler">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-18 12 12)"><rect x="2" y="9" width="20" height="6.5" rx="1"/><path d="M6 9v3M10 9v2.2M14 9v3M18 9v2.2"/></g></svg>
+      </button>
       <span class="pill-div"></span>
       <button id="insertImageBtn" title="Insert an image on this page" aria-label="Insert image">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m21 16-5-5L5 20"/></svg>
@@ -411,6 +434,9 @@
       </div>
       <input type="range" id="sizeRange" min="1" max="30" step="1" value="7" aria-label="Brush size">
       <span id="sizeVal">7</span>
+      <button id="shapeFillBtn" class="icon-btn fill-btn" title="Fill shapes (rectangle/ellipse) with the ink colour" aria-label="Fill shapes">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.7s6.5 6.9 6.5 11.3a6.5 6.5 0 1 1-13 0C5.5 9.6 12 2.7 12 2.7Z"/></svg>
+      </button>
       <span class="size-preview" hidden><span id="sizeDot"></span></span>
     </div>
 
@@ -544,10 +570,52 @@
       </button>
     </div>
     <div class="sheet-divider"></div>
+    <div class="sheet-list">
+      <button data-create="tpl-cornell">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9.5 4v10M3 14h18M6.5 8h.01M13 8h5M13 11h5"/></svg>
+        <span>Cornell Notes</span><small>Cues · Notes · Summary</small>
+      </button>
+      <button data-create="tpl-timetable">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.3h18M3 14.6h18M9 4v16M15 4v16"/></svg>
+        <span>Weekly Timetable</span><small>Mon–Sat periods grid</small>
+      </button>
+      <button data-create="tpl-planner">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10.5h18M8 3v4M16 3v4M7 15h6M7 18h4"/></svg>
+        <span>Weekly Planner</span><small>Goals for every day</small>
+      </button>
+    </div>
+    <div class="sheet-divider"></div>
     <button class="sheet-folder" data-create="folder">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
       <span>Folder</span><small>New folder + note</small>
     </button>
+  </div>
+</div>
+
+<div id="searchModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-search></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Search handwriting in all notes">
+    <h2>Search all handwriting</h2>
+    <p class="modal-sub">Har note ki handwriting padh kar dhoondhega. Pehli baar thoda time lagega, phir yaad rahega.</p>
+    <input id="hwSearchInput" type="text" placeholder="Likha hua word likho… (e.g. photosynthesis)">
+    <p id="hwSearchStatus" class="hw-status"></p>
+    <div id="hwSearchResults" class="hw-results"></div>
+    <div class="modal-actions">
+      <button id="hwSearchClose" class="btn-secondary">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="boardModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-board></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Board exam date">
+    <h2>Board exam countdown</h2>
+    <p class="modal-sub">Class 10 Boards kis date se hain? Countdown Home par dikhega.</p>
+    <input id="boardDateInput" type="date">
+    <div class="modal-actions">
+      <button id="boardSaveBtn" class="btn-primary">Save</button>
+      <button id="boardCloseBtn" class="btn-secondary">Cancel</button>
+    </div>
   </div>
 </div>
 

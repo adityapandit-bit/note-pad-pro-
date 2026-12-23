@@ -1,5 +1,5 @@
 {
-  "latest": "2.1.10",
+  "latest": "2.1.11",
   "force": false,
   "releases": {
     "2.0.0": {
@@ -90,6 +90,14 @@
       "notes": [
         "Full screen ab poori app par: Home par bhi upar-neeche wali pattiyan gayab — app khulte hi immersive, bars sirf edge se swipe pe pal bhar dikhte hain",
         "Full screen writing toggle ab global hai aur yaad rehta hai (pehle note-wise tha)"
+      ]
+    },
+    "2.1.11": {
+      "notes": [
+        "Virtual Ruler: page par ghumao, uske angle par pen se ekdum seedhi line — diagrams ke liye best",
+        "Washi Tape: drag karke rang-birangi tape strips page par lagao; Shape Fill: rectangle/ellipse me rang bharo",
+        "Search writing: saare notes ki handwriting me word dhoondho (OCR ek baar, phir cache); create sheet me Cornell/Timetable/Planner templates",
+        "Home par Class 10 Boards countdown — date tap karke badal sakte ho"
       ]
     }
   }

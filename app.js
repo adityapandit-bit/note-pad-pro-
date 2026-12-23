@@ -54,7 +54,7 @@ function defaultNotebook(){
 }
 
 function defaultSettings(color){
-  return { tool:'pen', lastPen:'pen', lastShape:'rect', color: color || '#f5f5f5', size:7, palm:true, stylusOnly:false, smooth:true, fullscreen:true, pressure:1 };
+  return { tool:'pen', lastPen:'pen', lastShape:'rect', color: color || '#f5f5f5', size:7, palm:true, stylusOnly:false, smooth:true, fullscreen:true, shapeFill:false, tapeIdx:0, pressure:1 };
 }
 function autoTitle(){
   const d = new Date();
@@ -437,6 +437,7 @@ function drawSegment(ctx, s, a, b){
    its edge and hairline along it. The same factor is used for the live
    segment and for the final replayed stroke, so they match. */
 const PEN_TOOLS = ['pen', 'ballpoint', 'fountain', 'pencil', 'brush', 'calligraphy', 'marker', 'neon'];
+const TAPE_COLORS = ['#f5b942', '#ff8fab', '#7ac74f', '#5b8cff', '#c084fc', '#2fb9c9', '#f2765c'];
 const SHAPE_TOOLS = ['line', 'rect', 'ellipse', 'arrow'];
 const DIRECTIONAL_PENS = ['fountain', 'brush', 'calligraphy'];
 
@@ -660,14 +661,76 @@ function drawShape(ctx, s){
       ctx.lineTo(b.x - hl * Math.cos(ang + 0.42), b.y - hl * Math.sin(ang + 0.42));
     }
   }
+  if(s.fill && (s.tool === 'rect' || s.tool === 'ellipse')){
+    ctx.save();
+    ctx.globalAlpha = 0.72;
+    ctx.fillStyle = s.fill;
+    ctx.fill();
+    ctx.restore();
+  }
   ctx.stroke();
+}
+
+/* Washi tape: a serrated strip along the drag direction with a
+   per-tape pattern (stripes / dots / checker / plain line). */
+function drawTape(ctx, s){
+  const a = s.points[0], b = s.points[1];
+  if(!a || !b) return;
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+  const len = Math.hypot(b.x - a.x, b.y - a.y) + 16;
+  const h = s.w || 40;
+  const ang = Math.atan2(b.y - a.y, b.x - a.x);
+  let hash = 0;
+  for(const ch of (s.id || '')) hash = (hash * 31 + ch.charCodeAt(0)) % 997;
+  const pat = hash % 4;
+  const x0 = -len / 2, x1 = len / 2, y0 = -h / 2, y1 = h / 2, tooth = 8;
+  const steps = Math.max(2, Math.round(h / tooth));
+  ctx.save();
+  ctx.translate(mx, my);
+  ctx.rotate(ang);
+  ctx.beginPath();
+  ctx.moveTo(x0 + tooth, y0);
+  ctx.lineTo(x1 - tooth, y0);
+  for(let i = 0; i <= steps; i++) ctx.lineTo(i % 2 ? x1 - tooth : x1, y0 + h * i / steps);
+  ctx.lineTo(x1 - tooth, y1);
+  ctx.lineTo(x0 + tooth, y1);
+  for(let i = steps; i >= 0; i--) ctx.lineTo(i % 2 ? x0 : x0 + tooth, y0 + h * i / steps);
+  ctx.closePath();
+  ctx.shadowColor = 'rgba(0,0,0,.28)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 3;
+  ctx.globalAlpha = 0.62;
+  ctx.fillStyle = s.color;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.clip();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(255,255,255,.30)';
+  if(pat === 0){
+    for(let x = x0 - 30; x < x1 + 30; x += 17){
+      ctx.save(); ctx.translate(x, 0); ctx.rotate(0.5); ctx.fillRect(-3, -h, 6, h * 2); ctx.restore();
+    }
+  } else if(pat === 1){
+    for(let x = x0 + 11; x < x1; x += 20)
+      for(let y = y0 + 11; y < y1; y += 20){ ctx.beginPath(); ctx.arc(x, y, 3.2, 0, 6.2832); ctx.fill(); }
+  } else if(pat === 2){
+    for(let gx = x0, ix = 0; gx < x1; gx += 18, ix++)
+      for(let gy = y0, iy = 0; gy < y1; gy += 18, iy++)
+        if((ix + iy) % 2 === 0) ctx.fillRect(gx, gy, 18, 18);
+  } else {
+    ctx.fillRect(x0, -1.5, len, 3);
+  }
+  ctx.restore();
 }
 
 function drawStroke(ctx, s){
   if(!s.points || !s.points.length) return;
   ctx.save();
   strokeStyle(ctx, s);
-  if(SHAPE_TOOLS.includes(s.tool) && s.points.length >= 2){
+  if(s.tool === 'tape' && s.points.length >= 2){
+    drawTape(ctx, s);
+  } else if(SHAPE_TOOLS.includes(s.tool) && s.points.length >= 2){
     drawShape(ctx, s);
   } else if(s.tool === 'neon'){
     const samples = strokeSamples(s);
@@ -948,7 +1011,7 @@ function finishStroke(){
      the smooth curve and tapered width every time this stroke is drawn,
      so the finished stroke matches what was seen while writing. */
   const page = curPage();
-  if(SHAPE_TOOLS.includes(s.tool) && s.points.length >= 2){
+  if((SHAPE_TOOLS.includes(s.tool) || s.tool === 'tape') && s.points.length >= 2){
     const [a, b] = s.points;
     if(Math.abs(b.x - a.x) < 5 && Math.abs(b.y - a.y) < 5){
       removeObject(page.id, s);   // accidental tap — discard the tiny shape
@@ -974,7 +1037,7 @@ function cancelStroke(){
 
 function moveCursorRing(e){
   const tool = activeStroke ? activeStroke.tool : state.settings.tool;
-  if(tool === 'pan' || tool === 'text' || tool === 'lasso' || SHAPE_TOOLS.includes(tool) || e.pointerType === 'touch'){ cursorRing.hidden = true; return; }
+  if(tool === 'pan' || tool === 'text' || tool === 'lasso' || SHAPE_TOOLS.includes(tool) || tool === 'tape' || e.pointerType === 'touch'){ cursorRing.hidden = true; return; }
   const pos = screenToPage(e.clientX, e.clientY);
   if(pos.x < 0 || pos.y < 0 || pos.x > PAGE_W || pos.y > PAGE_H){ cursorRing.hidden = true; return; }
   const fake = { tool, size: state.settings.size, pressureGain: state.settings.pressure || 1 };
@@ -988,6 +1051,65 @@ function moveCursorRing(e){
   cursorRing.style.borderColor = tool === 'eraser' ? '' : state.settings.color;
   cursorRing.style.boxShadow = tool === 'neon' ? `0 0 14px ${state.settings.color}` : '';
 }
+
+/* ---------------- Virtual ruler ----------------
+   A draggable/rotatable ruler overlaid on the page. While it is on,
+   pen strokes are projected onto the line through their start point
+   at the ruler's angle — so anything drawn becomes a perfectly
+   straight line along the ruler, just like a real straight-edge. */
+const RULER_LEN = 560;
+let rulerState = { x: 340, y: 640, angle: -18 };
+try{ const savedRuler = JSON.parse(localStorage.getItem('np_ruler')); if(savedRuler && isFinite(savedRuler.x)) rulerState = savedRuler; }catch(e){}
+let rulerOn = false;
+try{ rulerOn = localStorage.getItem('np_rulerOn') === '1'; }catch(e){}
+const rulerEl = document.createElement('div');
+rulerEl.id = 'rulerEl';
+rulerEl.hidden = true;
+rulerEl.innerHTML = '<span class="ruler-label">30 cm</span><span class="ruler-knob" title="Rotate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.3"/><path d="M21 3v6h-6"/></svg></span>';
+pageStack.appendChild(rulerEl);
+function renderRuler(){
+  rulerEl.hidden = !rulerOn;
+  rulerEl.style.width = RULER_LEN + 'px';
+  rulerEl.style.transform = `translate(${rulerState.x}px, ${rulerState.y - 23}px) rotate(${rulerState.angle}deg)`;
+  const b = $('#rulerBtn'); if(b) b.classList.toggle('active', rulerOn);
+}
+function saveRuler(){
+  try{
+    localStorage.setItem('np_ruler', JSON.stringify(rulerState));
+    localStorage.setItem('np_rulerOn', rulerOn ? '1' : '0');
+  }catch(e){}
+}
+const rulerBtnEl = $('#rulerBtn');
+if(rulerBtnEl) rulerBtnEl.addEventListener('click', ()=>{
+  rulerOn = !rulerOn;
+  saveRuler();
+  renderRuler();
+  if(rulerOn) toast('Ruler on — pen se iske angle par seedhi line khincho');
+});
+let rulerDrag = null;
+rulerEl.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  try{ rulerEl.setPointerCapture(e.pointerId); }catch(err){}
+  const knob = e.target.closest('.ruler-knob');
+  const p = screenToPage(e.clientX, e.clientY);
+  rulerDrag = { mode: knob ? 'rotate' : 'move', startX: p.x, startY: p.y, x0: rulerState.x, y0: rulerState.y };
+});
+rulerEl.addEventListener('pointermove', e => {
+  if(!rulerDrag) return;
+  const p = screenToPage(e.clientX, e.clientY);
+  if(rulerDrag.mode === 'move'){
+    rulerState.x = Math.min(PAGE_W - 80, Math.max(-RULER_LEN + 140, rulerDrag.x0 + (p.x - rulerDrag.startX)));
+    rulerState.y = Math.min(PAGE_H - 24, Math.max(24, rulerDrag.y0 + (p.y - rulerDrag.startY)));
+  } else {
+    const cx = rulerState.x + RULER_LEN / 2, cy = rulerState.y;
+    rulerState.angle = Math.round(Math.atan2(p.y - cy, p.x - cx) * 180 / Math.PI);
+  }
+  renderRuler();
+});
+function endRulerDrag(){ if(rulerDrag){ rulerDrag = null; saveRuler(); } }
+rulerEl.addEventListener('pointerup', endRulerDrag);
+rulerEl.addEventListener('pointercancel', endRulerDrag);
+renderRuler();
 
 inkCanvas.addEventListener('pointerdown', e => {
   if(e.cancelable) e.preventDefault();
@@ -1035,7 +1157,7 @@ inkCanvas.addEventListener('pointerdown', e => {
   const wantPan =
     tool === 'pan' || spaceDown ||
     (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) ||
-    (state.settings.stylusOnly && e.pointerType !== 'pen' && tool !== 'text' && tool !== 'lasso' && !SHAPE_TOOLS.includes(tool));
+    (state.settings.stylusOnly && e.pointerType !== 'pen' && tool !== 'text' && tool !== 'lasso' && tool !== 'tape' && !SHAPE_TOOLS.includes(tool));
 
   if(wantPan){
     panning = { id:e.pointerId, startX:e.clientX, startY:e.clientY, tx:view.tx, ty:view.ty };
@@ -1052,11 +1174,28 @@ inkCanvas.addEventListener('pointerdown', e => {
     handleTextTap(pointFromEvent(e));
     return;
   }
+  if(tool === 'tape'){
+    const p0 = pointFromEvent(e);
+    const tapeIdx = (state.settings.tapeIdx || 0) % TAPE_COLORS.length;
+    state.settings.tapeIdx = tapeIdx + 1;
+    activeStroke = {
+      type: 'stroke', id: uid(), tool: 'tape', color: TAPE_COLORS[tapeIdx],
+      size: state.settings.size, w: Math.round(26 + state.settings.size * 1.6),
+      smooth: false, pressureGain: 1,
+      points: [p0, { ...p0 }]
+    };
+    activeStrokePointer = e.pointerId;
+    activeStrokeType = e.pointerType;
+    curPage().objects.push(activeStroke);
+    redrawInk();
+    return;
+  }
   if(SHAPE_TOOLS.includes(tool)){
     const p0 = pointFromEvent(e);
     activeStroke = {
       type: 'stroke', id: uid(), tool, color: state.settings.color,
       size: state.settings.size, smooth: false, pressureGain: 1,
+      ...(((tool === 'rect' || tool === 'ellipse') && state.settings.shapeFill) ? { fill: state.settings.color } : {}),
       points: [p0, { ...p0 }]
     };
     activeStrokePointer = e.pointerId;
@@ -1097,11 +1236,11 @@ inkCanvas.addEventListener('pointermove', e => {
   }
 
   if(activeStroke && e.pointerId === activeStrokePointer){
-    if(SHAPE_TOOLS.includes(activeStroke.tool)){
+    if(SHAPE_TOOLS.includes(activeStroke.tool) || activeStroke.tool === 'tape'){
       const p0 = activeStroke.points[0];
       const p1 = pointFromEvent(e);
       let ex = p1.x, ey = p1.y;
-      if(e.shiftKey){
+      if(e.shiftKey && activeStroke.tool !== 'tape'){
         if(activeStroke.tool === 'line' || activeStroke.tool === 'arrow'){
           if(Math.abs(ex - p0.x) > Math.abs(ey - p0.y)) ey = p0.y; else ex = p0.x;
         } else {
@@ -1119,7 +1258,16 @@ inkCanvas.addEventListener('pointermove', e => {
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     const pts = activeStroke.points;
     for(const ev of events){
-      const pt = pointFromEvent(ev);
+      let pt = pointFromEvent(ev);
+      if(rulerOn && PEN_TOOLS.includes(activeStroke.tool)){
+        const s0 = pts[0];
+        const ra = rulerState.angle * Math.PI / 180;
+        const ux = Math.cos(ra), uy = Math.sin(ra);
+        const dd = (pt.x - s0.x) * ux + (pt.y - s0.y) * uy;
+        pt = { ...pt,
+          x: Math.min(PAGE_W, Math.max(0, s0.x + ux * dd)),
+          y: Math.min(PAGE_H, Math.max(0, s0.y + uy * dd)) };
+      }
       const last = pts[pts.length - 1];
       if(Math.hypot(pt.x - last.x, pt.y - last.y) > 0.9){
         pts.push(pt);
@@ -1175,7 +1323,7 @@ stage.addEventListener('dblclick', e => {
   let removed = false;
   while(objs.length){
     const last = objs[objs.length - 1];
-    if(last.type === 'stroke' && !SHAPE_TOOLS.includes(last.tool) && last.points.length <= 3 && Date.now() - (last._at || 0) < 700){
+    if(last.type === 'stroke' && !SHAPE_TOOLS.includes(last.tool) && last.tool !== 'tape' && last.points.length <= 3 && Date.now() - (last._at || 0) < 700){
       objs.pop();
       for(let i = undoStack.length - 1; i >= 0; i--)
         if(undoStack[i].obj === last) undoStack.splice(i, 1);
@@ -1539,6 +1687,19 @@ if(fsToggleEl) fsToggleEl.addEventListener('change', e => {
   toast(on ? 'Full screen on — top/bottom bars hidden everywhere' : 'Full screen off');
 });
 
+const shapeFillBtn = $('#shapeFillBtn');
+function syncShapeFillBtn(){
+  if(shapeFillBtn) shapeFillBtn.classList.toggle('active', !!(state && state.settings.shapeFill));
+}
+if(shapeFillBtn) shapeFillBtn.addEventListener('click', ()=>{
+  if(!state) return;
+  state.settings.shapeFill = !state.settings.shapeFill;
+  syncShapeFillBtn();
+  scheduleSave();
+  toast(state.settings.shapeFill ? 'Shape fill ON — rectangle/ellipse bharenge' : 'Shape fill OFF');
+});
+syncShapeFillBtn();
+
 /* ---------------- Themes (dark / light / ocean / grape) ---------------- */
 const APP_THEMES = ['dark', 'light', 'ocean', 'grape'];
 function applyTheme(name, save){
@@ -1549,6 +1710,158 @@ function applyTheme(name, save){
 }
 document.querySelectorAll('.theme-dot').forEach(b => b.addEventListener('click', ()=> applyTheme(b.dataset.theme)));
 applyTheme(localStorage.getItem('np_theme') || document.documentElement.dataset.theme || 'dark', false);
+
+/* ---------------- Board exam countdown (Home widget) ---------------- */
+const BOARD_DATE_KEY = 'np_boardDate';
+function boardDateStr(){
+  try{ return localStorage.getItem(BOARD_DATE_KEY) || '2027-02-15'; }catch(e){ return '2027-02-15'; }
+}
+function renderBoardWidget(){
+  const w = $('#boardWidget');
+  if(!w) return;
+  const target = new Date(boardDateStr() + 'T00:00:00');
+  const daysEl = $('#boardDays'), lab = w.querySelector('.board-label'), dateEl = $('#boardDateLabel');
+  if(isNaN(target)){
+    daysEl.textContent = '—';
+    lab.textContent = 'Tap karke board date set karo';
+    dateEl.textContent = '';
+    return;
+  }
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Math.round((target - today) / 86400000);
+  const nice = target.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  if(days > 1){ daysEl.textContent = days; lab.textContent = 'days to Class 10 Boards'; dateEl.textContent = nice + ' · All the best!'; }
+  else if(days === 1){ daysEl.textContent = '1'; lab.textContent = 'day to Class 10 Boards'; dateEl.textContent = nice; }
+  else if(days === 0){ daysEl.textContent = '0'; lab.textContent = 'Boards start today!'; dateEl.textContent = nice + ' · All the best!'; }
+  else { daysEl.textContent = '🎉'; lab.textContent = 'Boards are on!'; dateEl.textContent = nice + ' · All the best!'; }
+}
+function openBoardModal(){
+  const inp = $('#boardDateInput');
+  if(inp) inp.value = boardDateStr();
+  const m = $('#boardModal');
+  if(m) m.hidden = false;
+}
+function closeBoardModal(){ const m = $('#boardModal'); if(m) m.hidden = true; }
+const boardWidgetEl = $('#boardWidget');
+if(boardWidgetEl) boardWidgetEl.addEventListener('click', openBoardModal);
+const boardSaveBtn = $('#boardSaveBtn');
+if(boardSaveBtn) boardSaveBtn.addEventListener('click', ()=>{
+  const v = $('#boardDateInput').value;
+  try{ if(v) localStorage.setItem(BOARD_DATE_KEY, v); }catch(e){}
+  closeBoardModal();
+  renderBoardWidget();
+  toast('Board date save ho gayi');
+});
+const boardCloseBtn = $('#boardCloseBtn');
+if(boardCloseBtn) boardCloseBtn.addEventListener('click', closeBoardModal);
+const boardBackdrop = document.querySelector('[data-close-board]');
+if(boardBackdrop) boardBackdrop.addEventListener('click', closeBoardModal);
+renderBoardWidget();
+
+/* ---------------- Search all handwriting (library-wide OCR) ---------------- */
+let hwCache = {};
+try{ hwCache = JSON.parse(localStorage.getItem('np_ocrCache') || '{}'); }catch(e){ hwCache = {}; }
+function saveHwCache(){ try{ localStorage.setItem('np_ocrCache', JSON.stringify(hwCache)); }catch(e){} }
+function openHwSearch(){
+  const m = $('#searchModal');
+  if(m) m.hidden = false;
+  setTimeout(()=>{ const i = $('#hwSearchInput'); if(i) i.focus(); }, 60);
+}
+function closeHwSearch(){ const m = $('#searchModal'); if(m) m.hidden = true; }
+const navSearchBtn = $('#navSearch');
+if(navSearchBtn) navSearchBtn.addEventListener('click', openHwSearch);
+const hwCloseBtn = $('#hwSearchClose');
+if(hwCloseBtn) hwCloseBtn.addEventListener('click', closeHwSearch);
+const hwBackdrop = document.querySelector('[data-close-search]');
+if(hwBackdrop) hwBackdrop.addEventListener('click', closeHwSearch);
+
+async function pageSearchText(note, page){
+  const textObjs = page.objects.filter(o => o.type === 'text').map(o => o.text).join('\n');
+  let ocr = hwCache[note.id] && hwCache[note.id][page.id];
+  if(ocr === undefined){
+    ocr = '';
+    const strokes = page.objects.filter(o => o.type === 'stroke' && o.tool !== 'eraser' && o.tool !== 'tape');
+    if(strokes.length){
+      try{
+        const T = await ensureTesseract();
+        const img = buildOCRImage(strokes);
+        const r = await T.recognize(img, 'eng');
+        ocr = (r.data && r.data.text) || '';
+      }catch(e){ ocr = ''; }
+    }
+    if(!hwCache[note.id]) hwCache[note.id] = {};
+    hwCache[note.id][page.id] = ocr;
+    saveHwCache();
+  }
+  return (textObjs + '\n' + ocr).trim();
+}
+let hwSearchSeq = 0;
+async function runHwSearch(){
+  try{
+    const stored = JSON.parse(localStorage.getItem('np_ocrCache') || '{}');
+    if(stored && Object.keys(stored).length) hwCache = Object.assign({}, stored, hwCache);
+  }catch(e){}
+  const input = $('#hwSearchInput'), box = $('#hwSearchResults'), st = $('#hwSearchStatus');
+  if(!input || !box || !st) return;
+  const q = input.value.trim().toLowerCase();
+  const seq = ++hwSearchSeq;
+  if(!q){ box.innerHTML = ''; st.textContent = ''; return; }
+  let total = 0;
+  for(const n of library.notes){ if(!n.deleted) total += n.pages.length; }
+  let done = 0;
+  const found = [];
+  st.textContent = `Dhoondh raha hai… 0/${total} pages`;
+  for(const n of library.notes){
+    if(n.deleted) continue;
+    for(let pi = 0; pi < n.pages.length; pi++){
+      const txt = await pageSearchText(n, n.pages[pi]);
+      done++;
+      if(seq !== hwSearchSeq) return;
+      st.textContent = `Dhoondh raha hai… ${done}/${total} pages`;
+      const idx = txt.toLowerCase().indexOf(q);
+      if(idx >= 0){
+        found.push({ note: n, pageIdx: pi,
+          snippet: txt.slice(Math.max(0, idx - 45), idx + q.length + 45).replace(/\s+/g, ' ').trim() });
+      }
+    }
+  }
+  if(seq !== hwSearchSeq) return;
+  st.textContent = found.length
+    ? `${found.length} result${found.length > 1 ? 's' : ''} mile`
+    : 'Kuch nahi mila — sab pages padh liye';
+  box.innerHTML = '';
+  for(const f of found){
+    const b = document.createElement('button');
+    b.className = 'hw-result';
+    const nameEl = document.createElement('b');
+    nameEl.textContent = `${f.note.name || 'Untitled'} · Page ${f.pageIdx + 1}`;
+    const snip = document.createElement('span');
+    const raw = f.snippet;
+    const qi = raw.toLowerCase().indexOf(q);
+    if(qi >= 0){
+      snip.appendChild(document.createTextNode(raw.slice(0, qi)));
+      const mark = document.createElement('mark');
+      mark.textContent = raw.slice(qi, qi + q.length);
+      snip.appendChild(mark);
+      snip.appendChild(document.createTextNode(raw.slice(qi + q.length)));
+    } else {
+      snip.textContent = raw;
+    }
+    b.append(nameEl, snip);
+    b.addEventListener('click', ()=>{
+      closeHwSearch();
+      openNote(f.note.id);
+      setTimeout(()=>{ if(state && state.id === f.note.id) switchPage(f.pageIdx); }, 80);
+    });
+    box.appendChild(b);
+  }
+}
+let hwDebounce = null;
+const hwInput = $('#hwSearchInput');
+if(hwInput){
+  hwInput.addEventListener('input', ()=>{ clearTimeout(hwDebounce); hwDebounce = setTimeout(runHwSearch, 450); });
+  hwInput.addEventListener('keydown', e =>{ if(e.key === 'Enter'){ clearTimeout(hwDebounce); runHwSearch(); } });
+}
 const pressureRange = $('#pressureRange'), pressureVal = $('#pressureVal');
 function syncPressureUI(){
   const v = Math.round(((state && state.settings.pressure) || 1) * 100);
@@ -2050,6 +2363,7 @@ function enterEditor(){
   $('#stylusOnlyToggle').checked = !!s.stylusOnly;
   $('#smoothToggle').checked = !!s.smooth;
   const fsT = $('#fsToggle'); if(fsT) fsT.checked = fsEnabled();
+  syncShapeFillBtn();
   syncPressureUI();
   setTool(s.tool || 'pen');
   setColor(s.color || '#f5f5f5');
@@ -2174,9 +2488,74 @@ function openTypeEditor(){
 function textObj(x, y, text, fontSize, color, fontFamily){
   return { type:'text', id:uid(), x, y, text, fontSize, color, fontFamily: fontFamily || 'Inter, sans-serif', w:700, h:fontSize*1.2 };
 }
+/* ---------------- Page templates (Cornell / Timetable / Planner) ---------------- */
+function tplTextObj(x, y, text, fontSize, color){
+  const fs = fontSize || 34;
+  return { type: 'text', id: uid(), x, y, text, fontSize: fs, color: color || '#232946', w: 600, h: fs * 1.2 };
+}
+function tplLineObj(x1, y1, x2, y2){
+  return { type: 'stroke', id: uid(), tool: 'line', color: '#8fa3c8', size: 2, smooth: false,
+    points: [{ x: x1, y: y1, p: 0, tiltX: 0, tiltY: 0 }, { x: x2, y: y2, p: 0, tiltX: 0, tiltY: 0 }] };
+}
+function templatePageObjects(kind){
+  const objs = [];
+  const navy = '#232946', gray = '#7d8aa5';
+  if(kind === 'cornell'){
+    objs.push(tplTextObj(80, 122, 'Topic:  ', 52, navy));
+    objs.push(tplLineObj(80, 196, 1160, 196));
+    objs.push(tplLineObj(370, 196, 370, 1420));
+    objs.push(tplLineObj(80, 1420, 1160, 1420));
+    objs.push(tplLineObj(80, 1640, 1160, 1640));
+    objs.push(tplTextObj(100, 256, 'CUES', 30, gray));
+    objs.push(tplTextObj(402, 256, 'NOTES', 30, gray));
+    objs.push(tplTextObj(100, 1504, 'Summary', 32, gray));
+  } else if(kind === 'timetable'){
+    const x0 = 80, x1 = 1160, y0 = 230, rowH = 142, rows = 8, timeW = 170;
+    const dayW = (x1 - x0 - timeW) / 6;
+    objs.push(tplTextObj(80, 122, 'Weekly Timetable', 52, navy));
+    const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    days.forEach((d, i) => objs.push(tplTextObj(x0 + timeW + i * dayW + 16, y0 + 54, d, 34, navy)));
+    const times = ['8:00', '9:00', '10:00', '11:00', '12:00', '1:00', '2:00', '3:00'];
+    times.forEach((t, r) => objs.push(tplTextObj(x0 + 16, y0 + rowH + r * rowH + 52, t, 28, gray)));
+    for(let i = 0; i <= 6; i++){
+      const x = Math.round(x0 + timeW + i * dayW);
+      objs.push(tplLineObj(x, y0, x, y0 + rowH * (rows + 1)));
+    }
+    objs.push(tplLineObj(x0, y0, x0, y0 + rowH * (rows + 1)));
+    for(let r = 0; r <= rows + 1; r++){
+      const y = y0 + r * rowH;
+      objs.push(tplLineObj(x0, y, x1, y));
+    }
+  } else {
+    objs.push(tplTextObj(80, 122, 'Weekly Planner', 52, navy));
+    objs.push(tplTextObj(80, 196, 'Goals this week:', 34, gray));
+    const days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const y0 = 300, bandH = 192;
+    objs.push(tplLineObj(340, y0, 340, y0 + bandH * 7));
+    days.forEach((d, i) => {
+      const y = y0 + i * bandH;
+      objs.push(tplTextObj(100, y + 58, d, 34, navy));
+      objs.push(tplLineObj(80, y, 1160, y));
+    });
+    objs.push(tplLineObj(80, y0 + bandH * 7, 1160, y0 + bandH * 7));
+  }
+  return objs;
+}
+function createTemplateNote(kind){
+  const names = { cornell: 'Cornell Notes', timetable: 'Weekly Timetable', planner: 'Weekly Planner' };
+  const note = blankNote('handwritten', {
+    name: names[kind] || 'Template',
+    pages: [{ id: uid(), name: 'Page 1', paper: 'blank', objects: templatePageObjects(kind) }]
+  });
+  createAndOpen(note);
+  toast('Template ready — likhna shuru karo!');
+}
+
 function handleCreateAction(action){
   closeSheet(); closeSideNav();
-  if(action === 'handwrite'){
+  if(action.startsWith('tpl-')){
+    createTemplateNote(action.slice(4));
+  } else if(action === 'handwrite'){
     createAndOpen(blankNote('handwritten'));
   } else if(action === 'type'){
     createAndOpen(blankNote('typed', { paper:'blank', color:'#232946', pages:[makePage('blank')] }),
@@ -3125,7 +3504,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.10';
+const APP_VERSION = '2.1.11';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
