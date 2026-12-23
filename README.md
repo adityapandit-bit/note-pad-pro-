@@ -35,6 +35,8 @@ or a mouse/finger.
 
 ## Stylus writing
 
+- **8 pens** — tap the chevron next to the pen button (or the keyboard): Pen (`P`), Ballpoint (`B`, fine steady biro line), Fountain pen (`F`, flex nib — thick downstrokes, thin upstrokes), Pencil (`N`), Brush (`R`, thickens with pressure/tilt and thins when flicked fast), Calligraphy (`C`, broad-edge nib — thick across the edge, hairlines along it), Marker (`M`) and Neon glow (`G`, glowing ink)
+- **Shape tools** — Line, Rectangle, Ellipse, Arrow from the shapes chevron: drag on the page to draw, hold **Shift** for perfect squares/circles and horizontal/vertical lines
 - Pressure-sensitive line width (press harder → thicker ink) and tilt widening, with a **Pressure sensitivity** slider (50–200%) in Stylus settings — low keeps the line even and thin, high makes it expressive
 - Every hardware pen sample is used (`getCoalescedEvents`); **Natural ink** draws a live midpoint curve with distance-smoothed pressure width and tapered ends, then replays that same curve when the pen lifts — sharp corners stay sharp, and Stylus settings can turn it off for the exact raw path
 - **Palm rejection** — rest your hand on the screen; only the pen writes
@@ -174,11 +176,12 @@ their next check and Android users get it automatically too.
 
 | Key | Action |
 |---|---|
-| `P` / `B`, `N`, `M`, `E`, `T`, `H`, `L` | Pen, Pencil, Marker, Eraser, Text, Pan, Lasso |
+| `P`, `B`, `F`, `N`, `R`, `C`, `M`, `G` | Pen, Ballpoint, Fountain, Pencil, Brush, Calligraphy, Marker, Neon |
+| `E`, `T`, `H`, `L` | Eraser, Text, Pan, Lasso |
 | `Del` | Delete lasso selection |
 | `Space` + drag | Pan the page |
 | `[` / `]` | Brush smaller / bigger |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
-| `F`, `+`, `-` | Fit page, zoom in/out |
+| `0`, `+`, `-` | Fit page, zoom in/out |
 | `PgUp` / `PgDn` | Previous / next page |
 | `Esc` | Exit focus mode / close dialogs |

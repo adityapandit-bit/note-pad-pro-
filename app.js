@@ -54,7 +54,7 @@ function defaultNotebook(){
 }
 
 function defaultSettings(color){
-  return { tool:'pen', color: color || '#f5f5f5', size:7, palm:true, stylusOnly:false, smooth:true, pressure:1 };
+  return { tool:'pen', lastPen:'pen', lastShape:'rect', color: color || '#f5f5f5', size:7, palm:true, stylusOnly:false, smooth:true, pressure:1 };
 }
 function autoTitle(){
   const d = new Date();
@@ -398,6 +398,11 @@ function widthAt(stroke, pressure, tilt){
   switch(stroke.tool){
     case 'pencil': return Math.max(1.1, stroke.size * 0.62 * (0.62 + p * 0.75));
     case 'marker': return stroke.size * 3.3 * (0.90 + p * 0.20);
+    case 'ballpoint': return Math.max(0.9, stroke.size * 0.34 * (0.78 + p * 0.42)); // fine, near-constant biro line
+    case 'fountain': return Math.max(0.8, stroke.size * (0.26 + p * 1.5) * tiltF); // flex nib; direction factor applied in strokeSamples
+    case 'brush': return Math.max(1.0, stroke.size * (0.34 + p * 1.85) * (1 + (Math.min(tiltDeg, 60) / 60) * 0.55)); // speed factor applied in strokeSamples
+    case 'calligraphy': return Math.max(0.9, stroke.size * (0.85 + p * 0.3)); // broad-edge factor applied in strokeSamples
+    case 'neon': return Math.max(1.2, stroke.size * (0.62 + p * 1.05) * tiltF); // glow drawn in drawStroke
     case 'eraser': return stroke.size * 3.4;
     /* Keep a useful minimum width for a light touch and avoid the very
        heavy maximum that made fast strokes look blobby. */
@@ -426,6 +431,45 @@ function drawSegment(ctx, s, a, b){
   ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
 }
 
+/* Pens whose width also depends on how the stroke MOVES (not just
+   pressure): a fountain nib flexes on downstrokes, a brush thins out
+   when flicked fast, and a broad-edge calligraphy nib is thick across
+   its edge and hairline along it. The same factor is used for the live
+   segment and for the final replayed stroke, so they match. */
+const PEN_TOOLS = ['pen', 'ballpoint', 'fountain', 'pencil', 'brush', 'calligraphy', 'marker', 'neon'];
+const SHAPE_TOOLS = ['line', 'rect', 'ellipse', 'arrow'];
+const DIRECTIONAL_PENS = ['fountain', 'brush', 'calligraphy'];
+
+function directionalWidthFactor(tool, dx, dy, speed){
+  const len = Math.hypot(dx, dy);
+  if(!len) return 1;
+  const ux = dx / len, uy = dy / len;
+  if(tool === 'brush')
+    return Math.min(1.3, Math.max(0.45, 1.22 - (speed || 0) * 0.02));
+  if(tool === 'fountain')
+    return Math.min(1.55, Math.max(0.32, 0.55 + 0.8 * Math.max(0, uy) + 0.18 * Math.max(0, ux) - 0.25 * Math.max(0, -uy)));
+  if(tool === 'calligraphy'){
+    const ang = Math.atan2(dy, dx);
+    return 0.10 + 0.98 * Math.abs(Math.sin(ang + 0.61)); // nib edge held at ~-35°
+  }
+  return 1;
+}
+
+/* Light 1-2-1 smoothing of the raw pressure stream. Hardware pressure
+   jitters sample-to-sample; feeding it straight into the width makes
+   the line edge crawl. This keeps real pressure changes but removes
+   the buzz — a big part of the "smoother ink" feel. Stored points are
+   untouched; only the widths derived from them are smoothed. */
+function smoothPressures(pts){
+  if(!pts || pts.length < 3) return pts;
+  const out = pts.map(p => ({ ...p }));
+  for(let i = 1; i < pts.length - 1; i++){
+    const a = pts[i - 1].p || 0, b = pts[i].p || 0, c = pts[i + 1].p || 0;
+    out[i].p = (a + 2 * b + c) / 4;
+  }
+  return out;
+}
+
 function dedupeStrokePoints(pts){
   const out = [];
   for(const p of pts || []){
@@ -440,10 +484,10 @@ function smoothstep01(v){
   return t * t * (3 - 2 * t);
 }
 
-function smoothSampleWidths(samples){
+function smoothSampleWidths(samples, passes){
   if(samples.length < 5) return;
   const kernel = [1, 2, 3, 2, 1];
-  for(let pass = 0; pass < 2; pass++){
+  for(let pass = 0; pass < (passes || 2); pass++){
     const next = samples.map((p, i) => {
       let acc = 0, weight = 0;
       for(let k = -2; k <= 2; k++){
@@ -468,7 +512,8 @@ function applyStrokeTaper(s, samples){
     cum.push(total);
   }
   if(total <= 0.5) return;
-  const taper = total < 46 ? Math.max(3, total * 0.34) : Math.min(18, 6 + total * 0.08);
+  const tMul = s.tool === 'brush' ? 1.7 : s.tool === 'fountain' ? 1.25 : s.tool === 'calligraphy' ? 1.1 : 1;
+  const taper = (total < 46 ? Math.max(3, total * 0.34) : Math.min(18, 6 + total * 0.08)) * tMul;
   samples.forEach((p, i) => {
     const f = 0.22 + 0.78 * Math.min(
       smoothstep01(cum[i] / taper),
@@ -487,13 +532,20 @@ function strokeSamples(s){
   if(!pts.length) return [];
   if(pts.length === 1) return [{ x: pts[0].x, y: pts[0].y, w: pointWidth(s, pts[0]) }];
 
-  const widths = pts.map(p => pointWidth(s, p));
+  const widths = smoothPressures(pts).map(p => pointWidth(s, p));
+  if(DIRECTIONAL_PENS.includes(s.tool)){
+    for(let i = 0; i < pts.length; i++){
+      const a = pts[Math.max(0, i - 1)], b = pts[i], c = pts[Math.min(pts.length - 1, i + 1)];
+      const spd = (Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - b.x, c.y - b.y)) / 2;
+      widths[i] *= directionalWidthFactor(s.tool, c.x - a.x, c.y - a.y, spd);
+    }
+  }
   if(s.smooth === false || pts.length === 2){
     return pts.map((p, i) => ({ x: p.x, y: p.y, w: widths[i] }));
   }
 
   const avgW = widths.reduce((a, b) => a + b, 0) / widths.length;
-  const step = Math.min(3.6, Math.max(1.4, avgW * 0.34));
+  const step = Math.min(2.8, Math.max(1.2, avgW * 0.30)); // finer resampling = smoother ribbon edge
   const joints = new Array(pts.length).fill(null);
   for(let i = 1; i < pts.length - 1; i++){
     const a = pts[i - 1], b = pts[i], c = pts[i + 1];
@@ -545,7 +597,7 @@ function strokeSamples(s){
     });
   }
 
-  smoothSampleWidths(samples);
+  smoothSampleWidths(samples, DIRECTIONAL_PENS.includes(s.tool) ? 3 : 2);
   applyStrokeTaper(s, samples);
   return samples;
 }
@@ -586,11 +638,49 @@ function traceRibbonPath(ctx, samples){
   ctx.fill();
 }
 
+function drawShape(ctx, s){
+  const a = s.points[0], b = s.points[1];
+  if(!a || !b) return;
+  ctx.lineWidth = Math.max(1.2, s.size * 1.05);
+  ctx.beginPath();
+  if(s.tool === 'rect'){
+    ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  } else if(s.tool === 'ellipse'){
+    ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2, 0, 0, 6.2832);
+  } else {
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    if(s.tool === 'arrow'){
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      const ang = Math.atan2(b.y - a.y, b.x - a.x);
+      const hl = Math.min(28, Math.max(9, dist * 0.32));
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - hl * Math.cos(ang - 0.42), b.y - hl * Math.sin(ang - 0.42));
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - hl * Math.cos(ang + 0.42), b.y - hl * Math.sin(ang + 0.42));
+    }
+  }
+  ctx.stroke();
+}
+
 function drawStroke(ctx, s){
   if(!s.points || !s.points.length) return;
   ctx.save();
   strokeStyle(ctx, s);
-  traceRibbonPath(ctx, strokeSamples(s));
+  if(SHAPE_TOOLS.includes(s.tool) && s.points.length >= 2){
+    drawShape(ctx, s);
+  } else if(s.tool === 'neon'){
+    const samples = strokeSamples(s);
+    ctx.shadowColor = s.color;
+    ctx.shadowBlur = Math.max(6, s.size * 1.7);
+    ctx.globalAlpha = 0.55;
+    traceRibbonPath(ctx, samples);          // soft halo pass
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+    traceRibbonPath(ctx, samples);          // bright core pass
+  } else {
+    traceRibbonPath(ctx, strokeSamples(s));
+  }
   ctx.restore();
 }
 
@@ -822,13 +912,23 @@ function drawLiveSegment(a, b){
   }
 
   if(!liveMid) resetLiveInk(a);
-  const targetW = (pointWidth(activeStroke, a) + pointWidth(activeStroke, b)) / 2;
-  liveWidth = liveWidth ? liveWidth * 0.58 + targetW * 0.42 : targetW;
+  let targetW = (pointWidth(activeStroke, a) + pointWidth(activeStroke, b)) / 2;
+  const segDx = b.x - a.x, segDy = b.y - a.y;
+  if(DIRECTIONAL_PENS.includes(activeStroke.tool))
+    targetW *= directionalWidthFactor(activeStroke.tool, segDx, segDy, Math.hypot(segDx, segDy));
+  /* Flowy pens (brush/fountain) smooth their width a little slower so
+     the line breathes instead of twitching with every sample. */
+  const kw = (activeStroke.tool === 'brush' || activeStroke.tool === 'fountain') ? 0.32 : 0.42;
+  liveWidth = liveWidth ? liveWidth * (1 - kw) + targetW * kw : targetW;
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 
   inkCtx.save();
   inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
   strokeStyle(inkCtx, activeStroke);
+  if(activeStroke.tool === 'neon'){
+    inkCtx.shadowColor = activeStroke.color;
+    inkCtx.shadowBlur = Math.max(6, activeStroke.size * 1.7);
+  }
   inkCtx.lineWidth = liveWidth;
   inkCtx.beginPath();
   inkCtx.moveTo(liveMid.x, liveMid.y);
@@ -848,6 +948,14 @@ function finishStroke(){
      the smooth curve and tapered width every time this stroke is drawn,
      so the finished stroke matches what was seen while writing. */
   const page = curPage();
+  if(SHAPE_TOOLS.includes(s.tool) && s.points.length >= 2){
+    const [a, b] = s.points;
+    if(Math.abs(b.x - a.x) < 5 && Math.abs(b.y - a.y) < 5){
+      removeObject(page.id, s);   // accidental tap — discard the tiny shape
+      redrawInk();
+      return;
+    }
+  }
   pushHistory({ kind:'add', pageId: page.id, obj: s, index: page.objects.length - 1 });
   redrawInk();           // normalize live segments into the replayed stroke
   scheduleSave(); renderPageListSoon();
@@ -866,7 +974,7 @@ function cancelStroke(){
 
 function moveCursorRing(e){
   const tool = activeStroke ? activeStroke.tool : state.settings.tool;
-  if(tool === 'pan' || tool === 'text' || tool === 'lasso' || e.pointerType === 'touch'){ cursorRing.hidden = true; return; }
+  if(tool === 'pan' || tool === 'text' || tool === 'lasso' || SHAPE_TOOLS.includes(tool) || e.pointerType === 'touch'){ cursorRing.hidden = true; return; }
   const pos = screenToPage(e.clientX, e.clientY);
   if(pos.x < 0 || pos.y < 0 || pos.x > PAGE_W || pos.y > PAGE_H){ cursorRing.hidden = true; return; }
   const fake = { tool, size: state.settings.size, pressureGain: state.settings.pressure || 1 };
@@ -878,6 +986,7 @@ function moveCursorRing(e){
   cursorRing.style.width = d + 'px';
   cursorRing.style.height = d + 'px';
   cursorRing.style.borderColor = tool === 'eraser' ? '' : state.settings.color;
+  cursorRing.style.boxShadow = tool === 'neon' ? `0 0 14px ${state.settings.color}` : '';
 }
 
 inkCanvas.addEventListener('pointerdown', e => {
@@ -926,7 +1035,7 @@ inkCanvas.addEventListener('pointerdown', e => {
   const wantPan =
     tool === 'pan' || spaceDown ||
     (e.pointerType === 'mouse' && (e.button === 1 || e.button === 2)) ||
-    (state.settings.stylusOnly && e.pointerType !== 'pen' && tool !== 'text' && tool !== 'lasso');
+    (state.settings.stylusOnly && e.pointerType !== 'pen' && tool !== 'text' && tool !== 'lasso' && !SHAPE_TOOLS.includes(tool));
 
   if(wantPan){
     panning = { id:e.pointerId, startX:e.clientX, startY:e.clientY, tx:view.tx, ty:view.ty };
@@ -941,6 +1050,19 @@ inkCanvas.addEventListener('pointerdown', e => {
   }
   if(tool === 'text'){
     handleTextTap(pointFromEvent(e));
+    return;
+  }
+  if(SHAPE_TOOLS.includes(tool)){
+    const p0 = pointFromEvent(e);
+    activeStroke = {
+      type: 'stroke', id: uid(), tool, color: state.settings.color,
+      size: state.settings.size, smooth: false, pressureGain: 1,
+      points: [p0, { ...p0 }]
+    };
+    activeStrokePointer = e.pointerId;
+    activeStrokeType = e.pointerType;
+    curPage().objects.push(activeStroke);
+    redrawInk();
     return;
   }
 
@@ -975,6 +1097,23 @@ inkCanvas.addEventListener('pointermove', e => {
   }
 
   if(activeStroke && e.pointerId === activeStrokePointer){
+    if(SHAPE_TOOLS.includes(activeStroke.tool)){
+      const p0 = activeStroke.points[0];
+      const p1 = pointFromEvent(e);
+      let ex = p1.x, ey = p1.y;
+      if(e.shiftKey){
+        if(activeStroke.tool === 'line' || activeStroke.tool === 'arrow'){
+          if(Math.abs(ex - p0.x) > Math.abs(ey - p0.y)) ey = p0.y; else ex = p0.x;
+        } else {
+          const m = Math.max(Math.abs(ex - p0.x), Math.abs(ey - p0.y));
+          ex = p0.x + (ex >= p0.x ? m : -m);
+          ey = p0.y + (ey >= p0.y ? m : -m);
+        }
+      }
+      activeStroke.points[1] = { ...p1, x: ex, y: ey };
+      redrawInk();   // live shape preview
+      return;
+    }
     /* getCoalescedEvents gives every hardware sample from the stylus —
        this is what makes pen lines smooth at high report rates. */
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
@@ -1036,7 +1175,7 @@ stage.addEventListener('dblclick', e => {
   let removed = false;
   while(objs.length){
     const last = objs[objs.length - 1];
-    if(last.type === 'stroke' && last.points.length <= 3 && Date.now() - (last._at || 0) < 700){
+    if(last.type === 'stroke' && !SHAPE_TOOLS.includes(last.tool) && last.points.length <= 3 && Date.now() - (last._at || 0) < 700){
       objs.pop();
       for(let i = undoStack.length - 1; i >= 0; i--)
         if(undoStack[i].obj === last) undoStack.splice(i, 1);
@@ -1266,12 +1405,79 @@ function deletePage(idx){
 
 /* ---------------- Toolbar / settings wiring ---------------- */
 const toolBtns = [...document.querySelectorAll('.tool-btn')];
+const penQuickBtn = $('#penQuickBtn'), shapeQuickBtn = $('#shapeQuickBtn');
+const TOOL_LABELS = {
+  pen: 'Pen', ballpoint: 'Ballpoint', fountain: 'Fountain pen', pencil: 'Pencil',
+  brush: 'Brush', calligraphy: 'Calligraphy', marker: 'Marker', neon: 'Neon glow',
+  line: 'Line', rect: 'Rectangle', ellipse: 'Ellipse', arrow: 'Arrow'
+};
+const TOOL_KEYS = { pen: 'P', ballpoint: 'B', fountain: 'F', pencil: 'N', brush: 'R', calligraphy: 'C', marker: 'M', neon: 'G' };
+const TOOL_ICONS = {
+  pen: '<path d="m12 19 7-7 3 3-7 7-3-3z"/><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="m2 2 7.6 7.6"/><circle cx="11" cy="11" r="2"/>',
+  ballpoint: '<path d="M12 20h9"/><path d="M16.4 3.6a1 1 0 0 1 3 3L7.4 18.6a2 2 0 0 1-.9.5l-2.9.9a.5.5 0 0 1-.6-.6l.8-2.9a2 2 0 0 1 .5-.9z"/>',
+  fountain: '<path d="M12.7 19a2 2 0 0 0 1.4-.6l6.2-6.1a6 6 0 0 0-8.5-8.5L5.6 9.9A2 2 0 0 0 5 11.3V18a2 2 0 0 0 2 2z"/><path d="M16 8 2 22"/><path d="M17.5 15H9"/>',
+  pencil: '<path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
+  brush: '<path d="M9 3h6l1 7H8z"/><path d="M8 10v3a4 4 0 0 0 8 0v-3"/><path d="M10 17h4l-1 5h-2z"/>',
+  calligraphy: '<path d="M12 2 19 9l-1.5 9h-11L5 9z"/><path d="M12 9v5"/><circle cx="12" cy="16.5" r="1.3" fill="currentColor" stroke="none"/>',
+  marker: '<path d="m9 11-6 6v3h9l3-3"/><path d="m22 2-7 20-4-4 6-12Z"/><path d="m11 18 4-4"/>',
+  neon: '<path d="M13 2 3 14h7l-1 8 10-12h-7z"/>',
+  line: '<path d="M4 20 20 4"/><circle cx="4" cy="20" r="1.6" fill="currentColor" stroke="none"/><circle cx="20" cy="4" r="1.6" fill="currentColor" stroke="none"/>',
+  rect: '<rect x="3" y="5" width="18" height="14" rx="1"/>',
+  ellipse: '<ellipse cx="12" cy="12" rx="9" ry="6"/>',
+  arrow: '<path d="M4 20 19 5"/><path d="M11 5h8v8"/>'
+};
+function toolSvg(inner){
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+}
+function syncQuickButtons(){
+  if(!state || !penQuickBtn || !shapeQuickBtn) return;
+  const p = PEN_TOOLS.includes(state.settings.lastPen) ? state.settings.lastPen : 'pen';
+  penQuickBtn.dataset.tool = p;
+  penQuickBtn.innerHTML = toolSvg(TOOL_ICONS[p]);
+  penQuickBtn.title = `${TOOL_LABELS[p]}${TOOL_KEYS[p] ? ' (' + TOOL_KEYS[p] + ')' : ''} — tap the chevron for all pens`;
+  const sh = SHAPE_TOOLS.includes(state.settings.lastShape) ? state.settings.lastShape : 'rect';
+  shapeQuickBtn.dataset.tool = sh;
+  shapeQuickBtn.innerHTML = toolSvg(TOOL_ICONS[sh]);
+  shapeQuickBtn.title = `${TOOL_LABELS[sh]} — drag on the page (hold Shift for perfect)`;
+}
+function syncFlyoutActive(){
+  const cur = state ? state.settings.tool : '';
+  document.querySelectorAll('.flyout-item').forEach(b => b.classList.toggle('active', b.dataset.tool === cur));
+}
+const penMenu = $('#penMenu'), shapeMenu = $('#shapeMenu');
+function closeFlyouts(){ if(penMenu) penMenu.hidden = true; if(shapeMenu) shapeMenu.hidden = true; }
+function toggleFlyout(menu){
+  const opening = menu.hidden;
+  closeFlyouts();
+  if(opening) menu.hidden = false;
+}
+function buildFlyout(menu, tools){
+  if(!menu) return;
+  menu.innerHTML = tools.map(t =>
+    `<button class="flyout-item${t === 'neon' ? ' neon' : ''}" data-tool="${t}" title="${TOOL_LABELS[t]}${TOOL_KEYS[t] ? ' (' + TOOL_KEYS[t] + ')' : ''}">${toolSvg(TOOL_ICONS[t])}<span>${TOOL_LABELS[t]}</span>${TOOL_KEYS[t] ? `<span class="k">${TOOL_KEYS[t]}</span>` : ''}</button>`
+  ).join('');
+  menu.querySelectorAll('.flyout-item').forEach(b => b.addEventListener('click', ()=>{ setTool(b.dataset.tool); closeFlyouts(); }));
+}
+buildFlyout(penMenu, PEN_TOOLS);
+buildFlyout(shapeMenu, SHAPE_TOOLS);
+const penMenuBtn = $('#penMenuBtn'), shapeMenuBtn = $('#shapeMenuBtn');
+if(penMenuBtn) penMenuBtn.addEventListener('click', ()=> toggleFlyout(penMenu));
+if(shapeMenuBtn) shapeMenuBtn.addEventListener('click', ()=> toggleFlyout(shapeMenu));
+document.addEventListener('pointerdown', e => {
+  if(penMenu && shapeMenu && (!penMenu.hidden || !shapeMenu.hidden) &&
+     !e.target.closest('#penMenu, #shapeMenu, #penMenuBtn, #shapeMenuBtn')) closeFlyouts();
+});
+
 function setTool(tool){
   if(!state) return;
   state.settings.tool = tool;
+  if(PEN_TOOLS.includes(tool)) state.settings.lastPen = tool;
+  if(SHAPE_TOOLS.includes(tool)) state.settings.lastShape = tool;
+  syncQuickButtons();
   toolBtns.forEach(b => b.classList.toggle('active', b.dataset.tool === tool));
+  syncFlyoutActive();
   stage.dataset.tool = tool;
-  if(tool !== 'pan' && tool !== 'text') cursorRing.hidden = false;
+  if(tool !== 'pan' && tool !== 'text' && !SHAPE_TOOLS.includes(tool)) cursorRing.hidden = false;
   else cursorRing.hidden = true;
   scheduleSave();
 }
@@ -1543,12 +1749,18 @@ document.addEventListener('keydown', e => {
 
   switch(e.key){
     case 'Escape':
-      if(!helpModal.hidden) helpModal.hidden = true;
+      if(penMenu && shapeMenu && (!penMenu.hidden || !shapeMenu.hidden)) closeFlyouts();
+      else if(!helpModal.hidden) helpModal.hidden = true;
       else if(selectedObjects.length) clearSelection();
       else if(document.body.classList.contains('focus')) exitFocus();
       else if(document.body.classList.contains('tools-hidden')) document.body.classList.remove('tools-hidden');
       break;
-    case 'p': case 'P': case 'b': case 'B': setTool('pen'); break;
+    case 'p': case 'P': setTool('pen'); break;
+    case 'b': case 'B': setTool('ballpoint'); break;
+    case 'f': case 'F': setTool('fountain'); break;
+    case 'r': case 'R': setTool('brush'); break;
+    case 'c': case 'C': setTool('calligraphy'); break;
+    case 'g': case 'G': setTool('neon'); break;
     case 'n': case 'N': setTool('pencil'); break;
     case 'm': case 'M': setTool('marker'); break;
     case 'e': case 'E': setTool('eraser'); break;
@@ -1558,7 +1770,7 @@ document.addEventListener('keydown', e => {
     case 'Delete': case 'Backspace':
       if(selectedObjects.length){ e.preventDefault(); deleteSelection(); }
       break;
-    case 'f': case 'F': fitPage(); break;
+    case '0': fitPage(); break;
     case '[': setSize(state.settings.size - 1); break;
     case ']': setSize(state.settings.size + 1); break;
     case '+': case '=': $('#zoomIn').click(); break;
@@ -2824,7 +3036,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.6';
+const APP_VERSION = '2.1.7';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
