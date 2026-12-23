@@ -698,6 +698,209 @@ body.side-collapsed .side-version{display:none}
 }
 #ocrResult:focus{border-color:var(--blue)}
 
+/* ================= v2.1.4 visual polish =================
+   Richer gradients, glass surfaces and tactile motion. Purely cosmetic:
+   these rules mirror the base rules above and only restyle paint and
+   animation, so behaviour and layout stay exactly the same. */
+body{
+  background:
+    radial-gradient(900px 520px at 12% -10%, rgba(91,124,255,.20), transparent 60%),
+    radial-gradient(760px 480px at 92% 0%, rgba(167,139,250,.14), transparent 62%),
+    radial-gradient(700px 500px at 55% 115%, rgba(245,185,66,.07), transparent 60%),
+    var(--bg);
+}
+#homeView,#editorView{background:transparent;animation:viewIn .3s ease}
+@keyframes viewIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#sideNav,#pagesPanel{
+  background:linear-gradient(180deg, rgba(26,27,38,.94), rgba(13,13,20,.96));
+  border-right:1px solid rgba(255,255,255,.07);
+  backdrop-filter:blur(14px);
+  box-shadow:12px 0 34px rgba(0,0,0,.28);
+}
+.side-item{transition:background .18s ease,transform .18s ease,color .18s ease}
+.side-item:hover{transform:translateX(2px)}
+.side-item.active{
+  background:linear-gradient(90deg,#4f8cff,#7a5cff);color:#fff;
+  box-shadow:0 8px 20px rgba(91,124,255,.35);
+}
+.side-item.active svg{color:#fff}
+.folder-item{transition:background .18s ease,transform .18s ease}
+.folder-item:hover{transform:translateX(2px)}
+.folder-item.active{background:linear-gradient(90deg,rgba(79,140,255,.28),rgba(122,92,255,.18));color:#fff}
+
+#greetingTitle{
+  font-size:clamp(32px,4.6vw,46px);letter-spacing:-.02em;line-height:1.08;
+  background:linear-gradient(92deg,#ffffff 20%,#b9ccff 55%,#f5c86e 90%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  animation:greetIn .5s ease both;
+}
+#greetingSub{font-size:16px;color:#aeb3c2}
+@keyframes greetIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.home-glow{opacity:.9;filter:saturate(1.2)}
+.home-tabs{
+  background:rgba(22,23,33,.78);border:1px solid rgba(255,255,255,.08);
+  border-radius:999px;padding:4px;backdrop-filter:blur(10px);
+  box-shadow:0 10px 26px rgba(0,0,0,.28);
+}
+.home-tab{transition:background .18s ease,color .18s ease,box-shadow .18s ease}
+.home-tab.active{
+  background:linear-gradient(90deg,#4f8cff,#7a5cff);color:#fff;
+  box-shadow:0 6px 16px rgba(91,124,255,.4);
+}
+#homeSearchWrap,.search-pill{
+  background:rgba(26,27,38,.85);border-color:rgba(255,255,255,.10);
+  backdrop-filter:blur(10px);box-shadow:0 8px 22px rgba(0,0,0,.25);
+}
+.circle-btn{
+  background:rgba(27,28,40,.88);border-color:rgba(255,255,255,.11);
+  backdrop-filter:blur(10px);transition:transform .15s ease,border-color .15s ease,background .15s ease;
+}
+.circle-btn:hover{transform:translateY(-1px);border-color:rgba(140,170,255,.55)}
+.circle-btn:active{transform:scale(.94)}
+
+#emptyState h2{
+  background:linear-gradient(92deg,#fff,#c3d4ff);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+}
+.create-card{
+  position:relative;overflow:hidden;
+  background:linear-gradient(145deg,#1d1e2b,#12131c);
+  border-color:rgba(255,255,255,.09);
+  box-shadow:0 12px 26px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.06);
+  transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+.create-card::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.10) 48%,transparent 62%);
+  transform:translateX(-120%);transition:transform .6s ease;
+}
+.create-card:hover{
+  transform:translateY(-3px) scale(1.015);border-color:rgba(140,170,255,.5);
+  box-shadow:0 18px 34px rgba(0,0,0,.4),0 0 0 1px rgba(122,92,255,.12);
+}
+.create-card:hover::after{transform:translateX(120%)}
+.create-icon{box-shadow:0 8px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35)}
+.c-blue{background:linear-gradient(145deg,#5b9dff,#4f4ff0)}
+.c-green{background:linear-gradient(145deg,#8fd95f,#4fae3a)}
+.c-coral{background:linear-gradient(145deg,#ff8a6b,#f2485c)}
+.c-purple{background:linear-gradient(145deg,#b79cff,#7a4ff0)}
+.c-teal{background:linear-gradient(145deg,#3fd2e0,#1787c9)}
+.c-amber{background:linear-gradient(145deg,#ffc24d,#f0762e)}
+.sample-link{transition:color .15s ease}
+#homeFab{
+  background:linear-gradient(145deg,#5b9dff,#7a5cff);
+  box-shadow:0 14px 34px rgba(91,124,255,.5);
+  transition:transform .2s ease,box-shadow .2s ease;
+  animation:fabGlow 2.8s ease-in-out infinite;
+}
+#homeFab:hover{transform:rotate(90deg) scale(1.07)}
+@keyframes fabGlow{0%,100%{box-shadow:0 14px 34px rgba(91,124,255,.45)}50%{box-shadow:0 14px 44px rgba(122,92,255,.65)}}
+
+.note-card{
+  background:linear-gradient(180deg,#1a1b26,#12121a);
+  border-color:rgba(255,255,255,.08);
+  box-shadow:0 12px 28px rgba(0,0,0,.3);
+  transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease;
+}
+.note-card:hover{
+  transform:translateY(-4px);border-color:rgba(140,170,255,.5);
+  box-shadow:0 20px 40px rgba(0,0,0,.45);
+}
+.note-card:active{transform:scale(.98)}
+.note-thumb{transition:transform .3s ease}
+.note-card:hover .note-thumb{transform:scale(1.035)}
+
+.panel-section h2{
+  font-size:12px;text-transform:uppercase;letter-spacing:.09em;color:#9aa0b4;
+}
+.page-card{transition:border-color .18s ease,transform .18s ease,box-shadow .18s ease,background .18s ease}
+.page-card:hover{transform:translateX(2px)}
+.page-card.active{
+  border-color:rgba(106,166,255,.9);
+  background:linear-gradient(90deg,rgba(79,140,255,.20),rgba(122,92,255,.12));
+  box-shadow:0 8px 20px rgba(79,140,255,.22);
+}
+.paper-grid button{transition:border-color .18s ease,color .18s ease,transform .18s ease,box-shadow .18s ease}
+.paper-grid button:hover{transform:translateY(-2px);color:#fff}
+.paper-grid button.active{
+  border-color:rgba(106,166,255,.9);color:#fff;
+  box-shadow:0 8px 18px rgba(79,140,255,.25);
+}
+.overview-card{
+  border-color:rgba(140,170,255,.35);
+  background:linear-gradient(160deg,rgba(79,140,255,.14),rgba(122,92,255,.10) 55%,#141520);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06);
+}
+#overviewBtn{background:linear-gradient(90deg,#5b9dff,#8a6bff);color:#fff;box-shadow:0 10px 22px rgba(91,124,255,.35)}
+#overviewBtn:hover{filter:brightness(1.1)}
+
+#stageWrap{background:transparent}
+#stage{
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(38,42,66,.55), transparent 62%),
+    radial-gradient(circle,#23242e 1.1px,transparent 1.2px) 0 0/24px 24px,
+    #060609;
+}
+#pageStack{box-shadow:0 30px 80px rgba(0,0,0,.8),0 0 90px rgba(91,124,255,.10),0 0 0 1px rgba(255,255,255,.08)}
+.pillbar{
+  background:rgba(28,29,42,.84);border-color:rgba(255,255,255,.11);
+  backdrop-filter:blur(14px) saturate(1.35);
+  box-shadow:0 16px 38px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.pillbar button{transition:background .15s ease,color .15s ease,transform .15s ease}
+.pillbar button:hover{transform:scale(1.08)}
+.pillbar button:active{transform:scale(.92)}
+.tool-btn.active{
+  background:linear-gradient(145deg,#5b9dff,#7a5cff);color:#fff;
+  box-shadow:0 8px 18px rgba(91,124,255,.45);
+}
+#toolOptions,#stylusHud,#pageNav,#zoomControls{
+  background:rgba(28,29,42,.84);border-color:rgba(255,255,255,.11);
+  backdrop-filter:blur(14px) saturate(1.35);
+  box-shadow:0 16px 38px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08);
+}
+#pageNav button:hover,#zoomControls button:hover{background:rgba(255,255,255,.10)}
+.hud-dot.live{animation:hudPulse 1.6s ease-in-out infinite}
+@keyframes hudPulse{0%,100%{box-shadow:0 0 6px #4ade80}50%{box-shadow:0 0 14px #4ade80}}
+.pressure-bar i{background:linear-gradient(90deg,#5b9dff,#7a5cff)}
+
+.sheet-card{
+  background:linear-gradient(180deg,#202130,#14151f);
+  border-color:rgba(255,255,255,.10);
+  box-shadow:0 -18px 60px rgba(0,0,0,.55);
+}
+.sheet-grid button{
+  background:linear-gradient(160deg,#262838,#191a26);
+  border:1px solid rgba(255,255,255,.07);
+  transition:transform .16s ease,background .16s ease,box-shadow .16s ease;
+}
+.sheet-grid button:hover{transform:translateY(-2px);box-shadow:0 14px 28px rgba(0,0,0,.35)}
+.modal-card{
+  background:linear-gradient(180deg,#21222e,#15161f);
+  border-color:rgba(255,255,255,.11);
+  box-shadow:0 28px 70px rgba(0,0,0,.6);
+}
+.btn-primary{background:linear-gradient(90deg,#5b9dff,#7a5cff);box-shadow:0 10px 22px rgba(91,124,255,.35)}
+.btn-primary:hover{filter:brightness(1.1);background:linear-gradient(90deg,#5b9dff,#7a5cff)}
+#toast{
+  background:rgba(34,35,48,.95);border-color:rgba(255,255,255,.14);
+  backdrop-filter:blur(10px);box-shadow:0 18px 42px rgba(0,0,0,.55);
+}
+#saveStatus .dot{box-shadow:0 0 8px rgba(74,222,128,.8)}
+.switch{transition:background .18s ease;box-shadow:inset 0 1px 3px rgba(0,0,0,.4)}
+.toggle-row input:checked + .switch{
+  background:linear-gradient(90deg,#5b9dff,#7a5cff);
+  box-shadow:0 4px 12px rgba(91,124,255,.4);
+}
+#sizeRange,#pressureRange{accent-color:#6aa6ff}
+@media (max-width:560px){
+  .home-tabs{border-radius:18px}
+}
+@media (prefers-reduced-motion: reduce){
+  #homeFab,#greetingTitle,.hud-dot.live{animation:none}
+  .create-card::after{display:none}
+}
+
 /* ================= RESPONSIVE ================= */
 @media (max-width:1000px){
   #toolbar{max-width:calc(100vw - 190px)}

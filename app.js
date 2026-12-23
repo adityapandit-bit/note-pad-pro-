@@ -1405,9 +1405,17 @@ function updateNoteTimestamp(){
     ? `Today, ${fmtClock(state.updatedAt)}` : `${fmtDate(state.updatedAt)}, ${fmtClock(state.updatedAt)}`;
 }
 function updateGreeting(){
-  const h = new Date().getHours();
+  const now = new Date();
+  const h = now.getHours();
   const words = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
   const t = $('#greetingTitle'); if(t) t.textContent = words;
+  const lines = h < 12
+    ? ['Fresh page, fresh ideas — kya likhna hai aaj?', 'Subah ki taazi shuruaat, kuch bada likho.', 'Ready to capture something brilliant today?']
+    : h < 18
+    ? ['Aaj kuch mast likhte hain.', 'Ideas ko page par utaarne ka perfect time hai.', 'Kya chal raha hai dimaag me? Likh daalo.']
+    : ['Shaam ki shanti me likhna best lagta hai.', 'Aaj ka din page par utaaro, kal yaad rahega.', 'Evening notes hit different.'];
+  const sub = $('#greetingSub');
+  if(sub) sub.textContent = lines[(now.getDate() + h) % lines.length];
 }
 function makePage(paper, objects){
   return { id: uid(), name:'Page 1', paper: paper || 'dark', objects: objects || [] };
@@ -2336,7 +2344,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.3';
+const APP_VERSION = '2.1.4';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
