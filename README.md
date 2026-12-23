@@ -61,10 +61,15 @@ or a mouse/finger.
 - **Real PDF import** — pick a PDF (File, or attach from Sources) and each page
   becomes a writable notebook page (up to 20 pages per import, via PDF.js).
   Write on top of the printed page just like a scanned sheet.
+- **Voice → Text** — in the recorder, tap 🎙 Voice → Text and speak; the words land on the page as typed text (also great with the audio-sync recording)
+- **Handwriting fonts** — the Text tool gets 6 fonts (Caveat, Kalam, Patrick Hand, Shadows, Architects, Clean) from the font selector in the tool options
 - **Search all handwriting** — sidebar **Search writing** reads every note with OCR (cached per page) and finds the word you type; tap a result to jump straight to that page
 - **Templates** — create sheet adds ready **Cornell Notes**, **Weekly Timetable** and **Weekly Planner** pages with the grid already drawn
 - **Boards countdown** — a widget on Home counts down to your Class 10 board exams (tap it to change the date; defaults to 15 Feb 2027)
 - **My Countdowns** — add your own countdowns on Home with any title + date (Pre-board 2, result day, birthday…) as colourful day-tiles; tap a card to edit or delete it
+- **Auto shapes** — a rough hand-drawn circle, rectangle, triangle or straight line snaps into the clean shape when you lift the pen (toggle in Stylus settings)
+- **Stamps & stickers** — stamp tool with star/tick/cross/heart vector stamps and emoji stickers (🔥💡📚🎯…): tap the page to place, move with lasso, erase like ink
+- **Voice commands** — ⋯ menu → Voice commands: say "pen", "blue", "undo", "new page", "record"… (device speech support required)
 - **Lasso tool (`L`)** — circle strokes/text/images to select them: drag to move,
   drag the corner handle to resize, duplicate or delete (keyboard `Del`). Fully undoable.
 - **Audio ↔ writing sync** — strokes written while a recording runs are timestamped

@@ -8,7 +8,7 @@
 <script>try{document.documentElement.dataset.theme=localStorage.getItem('np_theme')||'dark';}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Caveat:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=Kalam:wght@400;700&family=Patrick+Hand&family=Shadows+Into+Light&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -301,6 +301,11 @@
         <span class="switch"></span>
         <span>Full screen writing<small>Hide the top &amp; bottom bars across the whole app, and keep the screen awake while writing</small></span>
       </label>
+      <label class="toggle-row">
+        <input type="checkbox" id="autoShapeToggle" checked>
+        <span class="switch"></span>
+        <span>Auto shapes<small>Rough circle, rectangle, triangle ya seedhi line auto-clean shape ban jati hai</small></span>
+      </label>
       <div class="pressure-setting">
         <div class="pressure-head">
           <span>Pressure sensitivity<small>Low = even thin line · High = expressive thick–thin</small></span>
@@ -400,6 +405,12 @@
       <button id="rulerBtn" class="icon-btn" title="Ruler — drag it to move, round knob to rotate; pen strokes snap straight along its angle" aria-label="Ruler">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-18 12 12)"><rect x="2" y="9" width="20" height="6.5" rx="1"/><path d="M6 9v3M10 9v2.2M14 9v3M18 9v2.2"/></g></svg>
       </button>
+      <button id="stampQuickBtn" class="tool-btn" data-tool="stamp" title="Stamp — tap the page to stamp (chevron for all stamps & stickers)" aria-label="Stamp">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2.8 2.8 5.8 6.4.9-4.6 4.4 1.1 6.3L12 17.2l-5.7 3 1.1-6.3L2.8 9.5l6.4-.9z"/></svg>
+      </button>
+      <button id="stampMenuBtn" class="icon-btn flyout-toggle" title="All stamps & stickers" aria-label="All stamps">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
       <span class="pill-div"></span>
       <button id="insertImageBtn" title="Insert an image on this page" aria-label="Insert image">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m21 16-5-5L5 20"/></svg>
@@ -412,9 +423,10 @@
       </button>
     </div>
 
-    <!-- pen + shape flyout menus (filled by app.js) -->
+    <!-- pen + shape + stamp flyout menus (filled by app.js) -->
     <div id="penMenu" class="flyout" hidden aria-label="Pens"></div>
     <div id="shapeMenu" class="flyout" hidden aria-label="Shapes"></div>
+    <div id="stampMenu" class="flyout" hidden aria-label="Stamps and stickers"></div>
 
     <!-- tool options pill -->
     <div id="toolOptions" class="pillbar">
@@ -445,6 +457,14 @@
       <button id="shapeFillBtn" class="icon-btn fill-btn" title="Fill shapes (rectangle/ellipse) with the ink colour" aria-label="Fill shapes">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.7s6.5 6.9 6.5 11.3a6.5 6.5 0 1 1-13 0C5.5 9.6 12 2.7 12 2.7Z"/></svg>
       </button>
+      <select id="textFontSelect" title="Handwriting font for typed text" aria-label="Text font">
+        <option value="caveat">✍ Caveat</option>
+        <option value="kalam">Kalam</option>
+        <option value="patrick">Patrick Hand</option>
+        <option value="shadows">Shadows</option>
+        <option value="architects">Architects</option>
+        <option value="clean">Clean</option>
+      </select>
       <span class="size-preview" hidden><span id="sizeDot"></span></span>
     </div>
 
@@ -468,6 +488,10 @@
         <button id="ocrMenuBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/><path d="M5 12h14" opacity=".45"/></svg>
           <span>Handwriting → Text (whole page)</span>
+        </button>
+        <button id="voiceCmdBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>
+          <span id="voiceCmdLabel">Voice commands</span>
         </button>
         <button id="exportBtn">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
@@ -688,6 +712,7 @@
     </button>
     <audio id="recPreview" controls hidden></audio>
     <div class="modal-actions">
+      <button id="voiceTextBtn" class="btn-secondary">🎙 Voice → Text</button>
       <button id="recCancel" class="btn-ghost">Cancel</button>
       <button id="recSaveBtn" class="btn-primary" disabled>Save recording</button>
     </div>

@@ -1373,3 +1373,13 @@ body{transition:background-color .35s ease}
   background:rgba(255,107,107,.12);color:#ff7a7a;border:1px solid rgba(255,107,107,.4);
 }
 .btn-danger-ghost:hover{background:rgba(255,107,107,.22)}
+
+/* ================= V2.1.13: FONT SELECT, STAMPS, VOICE COMMANDS ================= */
+#textFontSelect{
+  background:var(--panel-3);color:var(--text);border:1px solid var(--line-2);
+  border-radius:999px;padding:8px 10px;font-size:12.5px;font-weight:600;cursor:pointer;
+  max-width:138px;
+}
+.flyout-item .stamp-emoji{font-size:22px;line-height:1.15}
+#voiceCmdBtn.vc-on{background:rgba(91,140,255,.18)}
+#voiceCmdBtn.vc-on span{color:var(--blue);font-weight:700}

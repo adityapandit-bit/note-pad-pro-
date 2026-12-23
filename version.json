@@ -1,5 +1,5 @@
 {
-  "latest": "2.1.12",
+  "latest": "2.1.13",
   "force": false,
   "releases": {
     "2.0.0": {
@@ -104,6 +104,14 @@
       "notes": [
         "My Countdowns: Home par + dabakar apna countdown add karo — title aur date tumhari marzi ka, kitne bhi",
         "Kisi bhi countdown card ko tap karke date/title badlo ya delete karo; din bache hain ya aaj hai — sab saaf dikhega"
+      ]
+    },
+    "2.1.13": {
+      "notes": [
+        "Auto Shapes: tedha-medha circle/rectangle/triangle banao — pen uthate hi ekdum perfect shape (Stylus settings se on/off)",
+        "Stamps & Stickers: ⭐ tick, cross, heart aur emoji stamps (🔥💡📚) — page par tap karke lagao",
+        "Voice Commands: ⋯ menu se ON karo aur bolo — pen, blue, undo, new page, record… haath free, flow safe",
+        "Voice → Text: recorder me bolo, typed text page par aa jayega; typed text ke liye 6 handwriting fonts; undo ab 1000 steps tak"
       ]
     }
   }
