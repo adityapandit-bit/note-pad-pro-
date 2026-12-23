@@ -9,6 +9,8 @@ public class MainActivity extends BridgeActivity {
         // Local plugin (not in capacitor.plugins.json): lets the web layer
         // download a release APK and open the Android installer for updates.
         registerPlugin(NotePadUpdaterPlugin.class);
+        // Immersive full-screen while writing (hides status/nav bars).
+        registerPlugin(FullscreenPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

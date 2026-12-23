@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#050505">
 <title>NotePad Pro — Handwrite notes</title>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem('np_theme')||'dark';}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
@@ -46,6 +47,15 @@
       <div id="folderList"></div>
     </nav>
     <p class="side-foot">Notes are stored privately<br>on this device.</p>
+    <div class="theme-row" aria-label="App theme">
+      <span>Theme</span>
+      <div class="theme-dots">
+        <button class="theme-dot" data-theme="dark" title="Dark" style="--td:#26272e"></button>
+        <button class="theme-dot" data-theme="light" title="White / Light" style="--td:#ffffff"></button>
+        <button class="theme-dot" data-theme="ocean" title="Ocean" style="--td:#0b7ea4"></button>
+        <button class="theme-dot" data-theme="grape" title="Grape" style="--td:#7c5cff"></button>
+      </div>
+    </div>
     <div class="side-version">
       <span id="appVersionLabel">v2.0.0</span>
       <button id="checkUpdatesBtnHome" class="check-updates-btn">Check for updates</button>
@@ -260,12 +270,26 @@
         <span class="switch"></span>
         <span>Natural ink<small>Smooth curve + tapered ends while you write; off = exact raw path</small></span>
       </label>
+      <label class="toggle-row">
+        <input type="checkbox" id="fsToggle" checked>
+        <span class="switch"></span>
+        <span>Full screen writing<small>Hide status/navigation bars while this note is open, and keep the screen awake</small></span>
+      </label>
       <div class="pressure-setting">
         <div class="pressure-head">
           <span>Pressure sensitivity<small>Low = even thin line · High = expressive thick–thin</small></span>
           <span id="pressureVal">100%</span>
         </div>
         <input type="range" id="pressureRange" min="50" max="200" step="5" value="100" aria-label="Pressure sensitivity">
+      </div>
+      <div class="theme-setting">
+        <span>Theme<small>Applies to the whole app — home, editor and menus</small></span>
+        <div class="theme-dots">
+          <button class="theme-dot" data-theme="dark" title="Dark" style="--td:#26272e"></button>
+          <button class="theme-dot" data-theme="light" title="White / Light" style="--td:#ffffff"></button>
+          <button class="theme-dot" data-theme="ocean" title="Ocean" style="--td:#0b7ea4"></button>
+          <button class="theme-dot" data-theme="grape" title="Grape" style="--td:#7c5cff"></button>
+        </div>
       </div>
     </div>
 

@@ -34,7 +34,7 @@ function defaultNotebook(){
   return {
     name: 'My Notebook',
     current: 0,
-    settings: { tool:'pen', color:'#232946', size:7, palm:true, stylusOnly:false, smooth:true, pressure:1 },
+    settings: { tool:'pen', color:'#232946', size:7, palm:true, stylusOnly:false, smooth:true, fullscreen:true, pressure:1 },
     pages: [
       { id:uid(), name:'Welcome', paper:'lined', objects:[
         at(118, 168, 'My Notebook', 92, '#232946'),
@@ -54,7 +54,7 @@ function defaultNotebook(){
 }
 
 function defaultSettings(color){
-  return { tool:'pen', lastPen:'pen', lastShape:'rect', color: color || '#f5f5f5', size:7, palm:true, stylusOnly:false, smooth:true, pressure:1 };
+  return { tool:'pen', lastPen:'pen', lastShape:'rect', color: color || '#f5f5f5', size:7, palm:true, stylusOnly:false, smooth:true, fullscreen:true, pressure:1 };
 }
 function autoTitle(){
   const d = new Date();
@@ -1525,6 +1525,25 @@ document.querySelectorAll('#paperGrid button').forEach(b =>
 $('#palmToggle').addEventListener('change', e => { state.settings.palm = e.target.checked; scheduleSave(); });
 $('#stylusOnlyToggle').addEventListener('change', e => { state.settings.stylusOnly = e.target.checked; scheduleSave(); toast(e.target.checked ? 'Stylus only: finger drags now pan the page' : 'Finger drawing enabled'); });
 $('#smoothToggle').addEventListener('change', e => { state.settings.smooth = e.target.checked; scheduleSave(); });
+const fsToggleEl = $('#fsToggle');
+if(fsToggleEl) fsToggleEl.addEventListener('change', e => {
+  if(!state) return;
+  state.settings.fullscreen = e.target.checked;
+  scheduleSave();
+  if(e.target.checked) enterImmersive(true); else exitImmersive();
+  toast(e.target.checked ? 'Full screen writing on — status bars hidden' : 'Full screen writing off');
+});
+
+/* ---------------- Themes (dark / light / ocean / grape) ---------------- */
+const APP_THEMES = ['dark', 'light', 'ocean', 'grape'];
+function applyTheme(name, save){
+  if(!APP_THEMES.includes(name)) name = 'dark';
+  document.documentElement.dataset.theme = name;
+  if(save !== false){ try{ localStorage.setItem('np_theme', name); }catch(err){} }
+  document.querySelectorAll('.theme-dot').forEach(b => b.classList.toggle('active', b.dataset.theme === name));
+}
+document.querySelectorAll('.theme-dot').forEach(b => b.addEventListener('click', ()=> applyTheme(b.dataset.theme)));
+applyTheme(localStorage.getItem('np_theme') || document.documentElement.dataset.theme || 'dark', false);
 const pressureRange = $('#pressureRange'), pressureVal = $('#pressureVal');
 function syncPressureUI(){
   const v = Math.round(((state && state.settings.pressure) || 1) * 100);
@@ -1675,9 +1694,57 @@ $('#importBackupBtn').addEventListener('click', ()=>{
   i.click();
 });
 
+/* Full-screen writing: on Android the native Fullscreen plugin hides the
+   status/navigation bars (sticky immersive); in a browser we fall back to
+   the Fullscreen API. Either way the screen stays awake while writing. */
+let immersiveOn = false;
+let wakeLock = null;
+function nativeImmersive(enabled){
+  const p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Fullscreen;
+  if(p && p.setImmersive){ p.setImmersive({ enabled }).catch(()=>{}); return true; }
+  return false;
+}
+async function acquireWakeLock(){
+  try{
+    if(navigator.wakeLock && !wakeLock){
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', ()=>{ wakeLock = null; });
+    }
+  }catch(e){}
+}
+function releaseWakeLock(){
+  try{ if(wakeLock) wakeLock.release(); }catch(e){}
+  wakeLock = null;
+}
+function enterImmersive(force){
+  if(!state) return;
+  if(!force && state.settings.fullscreen === false) return;
+  immersiveOn = true;
+  if(!nativeImmersive(true)){
+    try{
+      if(!document.fullscreenElement && document.documentElement.requestFullscreen){
+        const r = document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        if(r && r.catch) r.catch(()=>{ try{ document.documentElement.requestFullscreen(); }catch(e){} });
+      }
+    }catch(e){}
+  }
+  acquireWakeLock();
+}
+function exitImmersive(){
+  immersiveOn = false;
+  nativeImmersive(false);
+  if(document.fullscreenElement){
+    const r = document.exitFullscreen();
+    if(r && r.catch) r.catch(()=>{});
+  }
+  releaseWakeLock();
+}
+document.addEventListener('visibilitychange', ()=>{
+  if(!document.hidden && immersiveOn) acquireWakeLock();
+});
 $('#fullscreenBtn').addEventListener('click', ()=>{
-  if(document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen?.();
+  if(document.fullscreenElement || immersiveOn) exitImmersive();
+  else enterImmersive(true);
 });
 document.addEventListener('fullscreenchange', ()=> setTimeout(fitPage, 60));
 
@@ -1963,6 +2030,7 @@ function enterEditor(){
   $('#palmToggle').checked = !!s.palm;
   $('#stylusOnlyToggle').checked = !!s.stylusOnly;
   $('#smoothToggle').checked = !!s.smooth;
+  const fsT = $('#fsToggle'); if(fsT) fsT.checked = s.fullscreen !== false;
   syncPressureUI();
   setTool(s.tool || 'pen');
   setColor(s.color || '#f5f5f5');
@@ -1978,6 +2046,7 @@ function enterEditor(){
   renderPageList(); renderRecordings(); renderSources();
   setSaveStatus(false);
   requestAnimationFrame(()=> fitPage());
+  enterImmersive();
 }
 function openNote(id){
   const note = library.notes.find(n => n.id === id);
@@ -1991,6 +2060,7 @@ function openNote(id){
 function exitToHome(){
   if(editingEl) closeTextEditor(false);
   flushSave();
+  exitImmersive();
   editorView.hidden = true; homeView.hidden = false;
   document.body.dataset.screen = 'home';
   document.body.classList.remove('focus','tools-hidden','panel-open');
@@ -3036,7 +3106,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.7';
+const APP_VERSION = '2.1.8';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
