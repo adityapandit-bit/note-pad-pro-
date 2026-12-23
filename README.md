@@ -64,6 +64,7 @@ or a mouse/finger.
 - **Search all handwriting** — sidebar **Search writing** reads every note with OCR (cached per page) and finds the word you type; tap a result to jump straight to that page
 - **Templates** — create sheet adds ready **Cornell Notes**, **Weekly Timetable** and **Weekly Planner** pages with the grid already drawn
 - **Boards countdown** — a widget on Home counts down to your Class 10 board exams (tap it to change the date; defaults to 15 Feb 2027)
+- **My Countdowns** — add your own countdowns on Home with any title + date (Pre-board 2, result day, birthday…) as colourful day-tiles; tap a card to edit or delete it
 - **Lasso tool (`L`)** — circle strokes/text/images to select them: drag to move,
   drag the corner handle to resize, duplicate or delete (keyboard `Del`). Fully undoable.
 - **Audio ↔ writing sync** — strokes written while a recording runs are timestamped

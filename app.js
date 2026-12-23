@@ -1758,6 +1758,115 @@ const boardBackdrop = document.querySelector('[data-close-board]');
 if(boardBackdrop) boardBackdrop.addEventListener('click', closeBoardModal);
 renderBoardWidget();
 
+/* ---------------- My Countdowns (custom, add your own) ---------------- */
+const CD_KEY = 'np_countdowns';
+const CD_GRADIENTS = [
+  'linear-gradient(120deg,#38b6e8,#0aa5a0)',
+  'linear-gradient(120deg,#f5a623,#f2765c)',
+  'linear-gradient(120deg,#ff8fab,#c02678)',
+  'linear-gradient(120deg,#7ac74f,#2fb9c9)',
+  'linear-gradient(120deg,#8a63ff,#5b8cff)'
+];
+function loadCountdowns(){
+  try{
+    const a = JSON.parse(localStorage.getItem(CD_KEY) || '[]');
+    return Array.isArray(a) ? a.filter(c => c && c.title && c.date) : [];
+  }catch(e){ return []; }
+}
+function saveCountdowns(){ try{ localStorage.setItem(CD_KEY, JSON.stringify(countdowns)); }catch(e){} }
+let countdowns = loadCountdowns();
+let editingCdId = null;
+function cdDaysLeft(dateStr){
+  const t = new Date(dateStr + 'T00:00:00');
+  if(isNaN(t)) return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return Math.round((t - today) / 86400000);
+}
+function renderCountdowns(){
+  const box = $('#customCountdowns');
+  if(!box) return;
+  box.innerHTML = '';
+  if(!countdowns.length){
+    const p = document.createElement('div');
+    p.className = 'cd-empty';
+    p.textContent = 'Abhi koi countdown nahi hai — upar + dabakar apna add karo (Pre-board 2, result day, birthday…)';
+    box.appendChild(p);
+    return;
+  }
+  countdowns.forEach((c, i) => {
+    const d = cdDaysLeft(c.date);
+    const card = document.createElement('div');
+    card.className = 'cd-card';
+    card.style.background = CD_GRADIENTS[i % CD_GRADIENTS.length];
+    const days = document.createElement('div');
+    days.className = 'cd-days';
+    days.textContent = d === null ? '—' : (d > 0 ? String(d) : (d === 0 ? '0' : '🎉'));
+    const unit = document.createElement('span');
+    unit.className = 'cd-unit';
+    unit.textContent = d === 1 ? ' din bacha' : (d > 0 ? ' din bache' : '');
+    days.appendChild(unit);
+    const title = document.createElement('div');
+    title.className = 'cd-title';
+    title.textContent = c.title;
+    const dateEl = document.createElement('div');
+    dateEl.className = 'cd-date';
+    const t = new Date(c.date + 'T00:00:00');
+    dateEl.textContent = isNaN(t) ? c.date : t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    card.append(days, title, dateEl);
+    card.addEventListener('click', ()=> openCountdownModal(c.id));
+    box.appendChild(card);
+  });
+}
+function openCountdownModal(id){
+  editingCdId = id || null;
+  const c = id ? countdowns.find(x => x.id === id) : null;
+  const titleEl = $('#cdModalTitle');
+  if(titleEl) titleEl.textContent = c ? 'Countdown badlo' : 'New countdown';
+  const ti = $('#cdTitleInput'), di = $('#cdDateInput'), del = $('#cdDeleteBtn');
+  if(ti) ti.value = c ? c.title : '';
+  if(di) di.value = c ? c.date : '';
+  if(del) del.hidden = !c;
+  const m = $('#countdownModal');
+  if(m) m.hidden = false;
+  if(!c) setTimeout(()=>{ if(ti) ti.focus(); }, 60);
+}
+function closeCountdownModal(){
+  const m = $('#countdownModal');
+  if(m) m.hidden = true;
+  editingCdId = null;
+}
+const cdAddBtn = $('#cdAddBtn');
+if(cdAddBtn) cdAddBtn.addEventListener('click', ()=> openCountdownModal(null));
+const cdSaveBtn = $('#cdSaveBtn');
+if(cdSaveBtn) cdSaveBtn.addEventListener('click', ()=>{
+  const title = $('#cdTitleInput').value.trim();
+  const date = $('#cdDateInput').value;
+  if(!title || !date){ toast('Title aur date dono chahiye'); return; }
+  if(editingCdId){
+    const c = countdowns.find(x => x.id === editingCdId);
+    if(c){ c.title = title; c.date = date; }
+  } else {
+    countdowns.push({ id: uid(), title, date });
+  }
+  saveCountdowns();
+  closeCountdownModal();
+  renderCountdowns();
+  toast('Countdown save ho gaya ⏳');
+});
+const cdDeleteBtn = $('#cdDeleteBtn');
+if(cdDeleteBtn) cdDeleteBtn.addEventListener('click', ()=>{
+  countdowns = countdowns.filter(x => x.id !== editingCdId);
+  saveCountdowns();
+  closeCountdownModal();
+  renderCountdowns();
+  toast('Countdown delete ho gaya');
+});
+const cdCloseBtn = $('#cdCloseBtn');
+if(cdCloseBtn) cdCloseBtn.addEventListener('click', closeCountdownModal);
+const cdBackdrop = document.querySelector('[data-close-cd]');
+if(cdBackdrop) cdBackdrop.addEventListener('click', closeCountdownModal);
+renderCountdowns();
+
 /* ---------------- Search all handwriting (library-wide OCR) ---------------- */
 let hwCache = {};
 try{ hwCache = JSON.parse(localStorage.getItem('np_ocrCache') || '{}'); }catch(e){ hwCache = {}; }
@@ -3504,7 +3613,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.11';
+const APP_VERSION = '2.1.12';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';

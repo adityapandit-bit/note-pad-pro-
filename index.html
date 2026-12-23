@@ -107,6 +107,14 @@
       </span>
     </div>
 
+    <div class="cd-section-head">
+      <span>My Countdowns</span>
+      <button id="cdAddBtn" class="cd-add" title="Add a countdown" aria-label="Add a countdown">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </div>
+    <div id="customCountdowns" class="cd-list"></div>
+
     <div class="home-tabsrow">
       <div class="home-tabs" role="tablist">
         <button class="home-tab active" data-tab="all" role="tab">All</button>
@@ -615,6 +623,24 @@
     <div class="modal-actions">
       <button id="boardSaveBtn" class="btn-primary">Save</button>
       <button id="boardCloseBtn" class="btn-secondary">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div id="countdownModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-cd></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Countdown">
+    <h2 id="cdModalTitle">New countdown</h2>
+    <label>Title
+      <input id="cdTitleInput" type="text" placeholder="e.g. Pre-board 2, Result day, Birthday">
+    </label>
+    <label>Date
+      <input id="cdDateInput" type="date">
+    </label>
+    <div class="modal-actions">
+      <button id="cdDeleteBtn" class="btn-danger-ghost" hidden>Delete</button>
+      <button id="cdSaveBtn" class="btn-primary">Save</button>
+      <button id="cdCloseBtn" class="btn-secondary">Cancel</button>
     </div>
   </div>
 </div>

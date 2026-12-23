@@ -1,10 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it + update.json to the v2.1.11
+# Java + the Android SDK) and attaches it + update.json to the v2.1.12
 # GitHub Release. Installed apps poll update.json (via releases/latest)
 # and self-update from the popup:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.11
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.12
 
 on:
   push:
@@ -81,19 +81,18 @@ jobs:
           python3 scripts/make-update-json.py NotePad-Pro.apk update.json
           cat update.json
 
-      - name: Attach APK to the v2.1.11 release
+      - name: Attach APK to the v2.1.12 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.11
+          tag_name: v2.1.12
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.11 — Ruler, washi tape, shape fill, handwriting search, templates + board countdown
+          name: NotePad Pro v2.1.12 — Add your own countdowns
           body: |
-            NotePad Pro v2.1.11 (debug-signed APK for sideload installation)
+            NotePad Pro v2.1.12 (debug-signed APK for sideload installation)
 
             New in this release:
-            - Virtual ruler: drag/rotate it on the page and pen strokes snap perfectly straight along its angle
-            - Washi tape strips + shape fill colour for rectangles/ellipses (Fill button in the tool options)
-            - Search all handwriting across every note (OCR cached per page), ready Cornell/Timetable/Planner templates, and a Class 10 Boards countdown on Home (tap to change the date)
+            - My Countdowns: add your own countdowns with any title + date (Pre-board 2, result day, birthday…) — tap a card to edit or delete it
+            - Countdown cards show days left in big colourful tiles on Home, next to the Class 10 Boards widget
 
             - Class 10 Pre-Board 2026 syllabus pre-loaded and organised subject-wise in exam-date order (Maths 24 Dec → AI/PAT 5 Jan)
             - English, Hindi, Sanskrit, Science, Social Science, AI and PAT chapters & topics ready to tick off
