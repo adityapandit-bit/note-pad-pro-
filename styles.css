@@ -1718,3 +1718,13 @@ html[data-theme='cyberpunk'] .bg-orbs{animation:orbGlitch 4.5s linear infinite}
 html[data-theme='kinetic'] .bg-orbs i:nth-child(1){translate:var(--kx1,0px) var(--ky1,0px)}
 html[data-theme='kinetic'] .bg-orbs i:nth-child(2){translate:var(--kx2,0px) var(--ky2,0px)}
 html[data-theme='kinetic'] .bg-orbs i:nth-child(3){translate:var(--kx3,0px) var(--ky3,0px)}
+
+/* ---- Smoothness (v2.1.17): cheaper orb layer on small screens ---- */
+#pageStack{will-change:transform}
+.bg-orbs{contain:strict}
+@media (max-width:700px){
+  .bg-orbs i{filter:blur(48px)}
+  .bg-orbs i:nth-child(1){width:340px;height:340px}
+  .bg-orbs i:nth-child(2){width:400px;height:400px}
+  .bg-orbs i:nth-child(3){width:290px;height:290px}
+}

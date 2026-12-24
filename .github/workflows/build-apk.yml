@@ -1,10 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it + update.json to the v2.1.16
+# Java + the Android SDK) and attaches it + update.json to the v2.1.17
 # GitHub Release. Installed apps poll update.json (via releases/latest)
 # and self-update from the popup:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.16
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.17
 
 on:
   push:
@@ -81,18 +81,20 @@ jobs:
           python3 scripts/make-update-json.py NotePad-Pro.apk update.json
           cat update.json
 
-      - name: Attach APK to the v2.1.16 release
+      - name: Attach APK to the v2.1.17 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.16
+          tag_name: v2.1.17
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.16 — 10 new flowing-orb themes incl. interactive Stylus Wave
+          name: NotePad Pro v2.1.17 — smoothness overhaul: paper/thumb caches, no full redraws while writing
           body: |
-            NotePad Pro v2.1.16 (debug-signed APK for sideload installation)
+            NotePad Pro v2.1.17 (debug-signed APK for sideload installation)
 
             New in this release:
-            - 10 new flowing-orb themes in the Theme dots (Home sidebar + editor settings): Aurora Ambient, Ethereal Pearl (light), Cosmic Nebula OLED, Amber Horizon, Bioluminescent Abyss, Matcha & Morning Dew, Cyberpunk Fluid, Velvet Twilight and Monochrome Smoke — each with its own orb colours, panel tints and drift tempo (Abyss orbs breathe slowly, Cyberpunk orbs race with an electric glitch)
-            - Interactive Stylus Wave: in this theme the glowing orbs gently move away from your stylus/mouse tip as you write or navigate (auto-off for reduced-motion users)
+            - Smoother writing: finishing a pen stroke no longer replays the whole page — only the final curve tail is drawn, so lifting the stylus never hitches on busy pages
+            - Faster shapes: dragging a rectangle/ellipse/line now previews from a one-time ink snapshot instead of redrawing every object on every pointer move
+            - Paper textures (Cork, Parchment, Starry Night...) are generated once and cached; note & page thumbnails are cached too — Home and the page strip reopen instantly without regenerating every texture
+            - Smaller, cheaper background orbs on phones; stylus HUD updates batched per frame
 
             - Class 10 Pre-Board 2026 syllabus pre-loaded and organised subject-wise in exam-date order (Maths 24 Dec → AI/PAT 5 Jan)
             - English, Hindi, Sanskrit, Science, Social Science, AI and PAT chapters & topics ready to tick off

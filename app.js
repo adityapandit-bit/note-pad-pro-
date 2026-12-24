@@ -1175,10 +1175,67 @@ function sizedCanvas(w, h){
 /* Composite a full page (paper + ink) onto a fresh canvas — used for
    thumbnails and PNG/PDF export, where eraser strokes must only punch
    through the ink layer, never the paper. */
+/* Smoothness caches (v2.1.17): paper textures are deterministic (seeded),
+   so generate each paper once at full page size and reuse the bitmap;
+   thumbnails are cached by a cheap content signature. */
+const paperCanvasCache = new Map();
+function paperCacheKey(paper){
+  if(typeof paper === 'string' && paper.startsWith('custom:')){
+    const c = customPapers.find(x => 'custom:' + x.id === paper);
+    return c ? 'custom:' + c.id + ':' + c.bg + ':' + c.style + ':' + c.line : 'custom:missing';
+  }
+  if(paper === 'diary') return 'diary:' + new Date().toDateString();
+  return String(paper);
+}
+function getPaperCanvas(paper){
+  const key = paperCacheKey(paper);
+  const hit = paperCanvasCache.get(key);
+  if(hit){
+    paperCanvasCache.delete(key);
+    paperCanvasCache.set(key, hit);
+    return hit;
+  }
+  const c = sizedCanvas(PAGE_W, PAGE_H);
+  drawPaper(c.getContext('2d'), paper);
+  paperCanvasCache.set(key, c);
+  if(paperCanvasCache.size > 6) paperCanvasCache.delete(paperCanvasCache.keys().next().value);
+  return c;
+}
+const thumbCanvasCache = new Map();
+function pageSig(page){
+  let h = (page.objects.length * 2654435761) | 0;
+  for(const o of page.objects){
+    h = (Math.imul(h, 31) + (o.id ? o.id.length : 0)) | 0;
+    if(o.type === 'stroke' && o.points && o.points.length){
+      const f = o.points[0], l = o.points[o.points.length - 1];
+      h = (Math.imul(h, 31) + o.points.length) | 0;
+      h = (Math.imul(h, 31) + ((f.x | 0) * 3 + (f.y | 0) * 11 + (l.x | 0) * 13 + (l.y | 0) * 7)) | 0;
+    } else if(o.type === 'text'){
+      h = (Math.imul(h, 31) + ((o.x | 0) * 3 + (o.y | 0) * 5 + (o.text || '').length * 7 + (o.size | 0) + ((o.font || '').length * 19))) | 0;
+    } else if(o.x !== undefined){
+      h = (Math.imul(h, 31) + ((o.x | 0) * 3 + (o.y | 0) * 5)) | 0;
+    }
+    if(o.tool) h = (Math.imul(h, 31) + o.tool.length * 17) | 0;
+  }
+  return h;
+}
+function thumbCanvas(page, outW, outH){
+  const key = page.id + '|' + page.paper + '|' + outW + 'x' + outH + '|' + pageSig(page);
+  let c = thumbCanvasCache.get(key);
+  if(!c){
+    c = renderPageCanvas(page, outW, outH);
+    thumbCanvasCache.set(key, c);
+    if(thumbCanvasCache.size > 48) thumbCanvasCache.delete(thumbCanvasCache.keys().next().value);
+  }
+  const el = sizedCanvas(outW, outH);
+  el.getContext('2d').drawImage(c, 0, 0);
+  return el;
+}
+
 function renderPageCanvas(page, outW, outH){
   const k = outW / PAGE_W, kh = outH / PAGE_H;
   const paperC = sizedCanvas(outW, outH), inkC = sizedCanvas(outW, outH);
-  const p = paperC.getContext('2d'); p.scale(k, kh); drawPaper(p, page.paper);
+  const p = paperC.getContext('2d'); p.scale(k, kh); p.drawImage(getPaperCanvas(page.paper), 0, 0, PAGE_W, PAGE_H);
   const i = inkC.getContext('2d'); i.scale(k, kh); drawObjects(i, page);
   const out = sizedCanvas(outW, outH), c = out.getContext('2d');
   c.drawImage(paperC, 0, 0); c.drawImage(inkC, 0, 0);
@@ -1187,7 +1244,7 @@ function renderPageCanvas(page, outW, outH){
 
 function redrawPaper(){
   paperCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
-  drawPaper(paperCtx, curPage().paper);
+  paperCtx.drawImage(getPaperCanvas(curPage().paper), 0, 0, PAGE_W, PAGE_H);
 }
 function redrawInk(){
   if(!state) return;
@@ -1270,7 +1327,18 @@ function toast(msg){
 
 const hudText = $('#hudText'), hudDot = $('#hudDot'), pressureFill = $('#pressureFill');
 let hudTimer = null;
+let hudPending = null, hudRaf = false;
 function updateHud(e){
+  hudPending = e;
+  if(hudRaf) return;
+  hudRaf = true;
+  requestAnimationFrame(()=>{
+    hudRaf = false;
+    const ev = hudPending; hudPending = null;
+    if(ev) applyHud(ev);
+  });
+}
+function applyHud(e){
   const isPen = e.pointerType === 'pen';
   hudDot.classList.toggle('live', isPen);
   const pct = Math.round((e.pressure || 0) * 100);
@@ -1387,8 +1455,55 @@ function drawLiveSegment(a, b){
   liveMid = mid;
 }
 
+/* Live segments trail the final point by half a segment (midpoint
+   quadratic). On lift, draw just that missing tail — the rest of the
+   stroke is already on the ink canvas exactly as written. */
+function drawLiveTail(s, mid, w){
+  const pts = s.points;
+  if(!pts || pts.length < 2 || s.smooth === false) return;
+  const last = pts[pts.length - 1], prev = pts[pts.length - 2];
+  inkCtx.save();
+  inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
+  strokeStyle(inkCtx, s);
+  if(s.tool === 'neon'){
+    inkCtx.shadowColor = s.color;
+    inkCtx.shadowBlur = Math.max(6, s.size * 1.7);
+  }
+  inkCtx.lineWidth = w || pointWidth(s, last);
+  inkCtx.lineCap = 'round';
+  inkCtx.beginPath();
+  if(mid){
+    inkCtx.moveTo(mid.x, mid.y);
+    inkCtx.quadraticCurveTo(prev.x, prev.y, last.x, last.y);
+  } else {
+    inkCtx.moveTo(prev.x, prev.y);
+    inkCtx.lineTo(last.x, last.y);
+  }
+  inkCtx.stroke();
+  inkCtx.restore();
+}
+
+/* Shape/tape drag preview: snapshot the ink once at drag start, then
+   each move restores the snapshot and draws only the shape — no full
+   page replay per pointermove. */
+let inkSnapshot = null;
+function captureInkSnapshot(){
+  inkSnapshot = sizedCanvas(PAGE_W, PAGE_H);
+  inkSnapshot.getContext('2d').drawImage(inkCanvas, 0, 0, PAGE_W, PAGE_H);
+}
+function restoreInkSnapshot(){
+  if(!inkSnapshot) return false;
+  inkCtx.setTransform(1, 0, 0, 1, 0, 0);
+  inkCtx.clearRect(0, 0, inkCanvas.width, inkCanvas.height);
+  inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
+  inkCtx.drawImage(inkSnapshot, 0, 0, PAGE_W, PAGE_H);
+  return true;
+}
+
 function finishStroke(){
   const s = activeStroke; activeStroke = null; activeStrokePointer = null; activeStrokeType = null;
+  inkSnapshot = null;
+  const tailMid = liveMid, tailW = liveWidth;
   clearLiveInk();
   if(!s) return;
   s._at = Date.now();
@@ -1406,16 +1521,22 @@ function finishStroke(){
   }
   /* Auto shapes: a rough freehand circle/rect/triangle/line becomes
      the clean shape it clearly intends to be. */
+  let converted = false;
   if(state.settings.autoShapes !== false && s.smooth !== false && PEN_TOOLS.includes(s.tool)){
     const det = detectShape(s.points);
-    if(det){ s.tool = det.tool; s.points = det.points; s.smooth = false; }
+    if(det){ s.tool = det.tool; s.points = det.points; s.smooth = false; converted = true; }
   }
   pushHistory({ kind:'add', pageId: page.id, obj: s, index: page.objects.length - 1 });
-  redrawInk();           // normalize live segments into the replayed stroke
+  if(!converted && PEN_TOOLS.includes(s.tool) && s.points.length >= 2){
+    drawLiveTail(s, tailMid, tailW);   // live ink already on canvas — just finish the tail
+  } else {
+    redrawInk();           // normalize live segments into the replayed stroke
+  }
   scheduleSave(); renderPageListSoon();
 }
 
 function cancelStroke(){
+  inkSnapshot = null;
   if(!activeStroke) return;
   removeObject(curPage().id, activeStroke);
   activeStroke = null; activeStrokePointer = null; activeStrokeType = null;
@@ -1600,6 +1721,7 @@ inkCanvas.addEventListener('pointerdown', e => {
     };
     activeStrokePointer = e.pointerId;
     activeStrokeType = e.pointerType;
+    captureInkSnapshot();
     curPage().objects.push(activeStroke);
     redrawInk();
     return;
@@ -1614,6 +1736,7 @@ inkCanvas.addEventListener('pointerdown', e => {
     };
     activeStrokePointer = e.pointerId;
     activeStrokeType = e.pointerType;
+    captureInkSnapshot();
     curPage().objects.push(activeStroke);
     redrawInk();
     return;
@@ -1664,7 +1787,8 @@ inkCanvas.addEventListener('pointermove', e => {
         }
       }
       activeStroke.points[1] = { ...p1, x: ex, y: ey };
-      redrawInk();   // live shape preview
+      if(restoreInkSnapshot()) drawStroke(inkCtx, activeStroke);   // live shape preview: snapshot + shape only
+      else redrawInk();
       return;
     }
     /* getCoalescedEvents gives every hardware sample from the stylus —
@@ -1861,7 +1985,7 @@ function renderPageList(){
     card.setAttribute('tabindex','0');
     card.setAttribute('aria-label', `Open page ${idx+1}: ${page.name}`);
 
-    const thumb = renderPageCanvas(page, 84, 119);   // 2× the displayed 42×59 CSS size
+    const thumb = thumbCanvas(page, 84, 119);   // 2× the displayed 42×59 CSS size
 
     const meta = document.createElement('div');
     meta.className = 'page-meta';
@@ -3022,6 +3146,7 @@ function renderNotes(){
   if(showEmpty) return;
   const notes = visibleNotes();
   grid.innerHTML = '';
+  const frag = document.createDocumentFragment();
   msg.hidden = notes.length > 0;
   if(!notes.length){
     msg.textContent = homeTab === 'bin' ? 'The Bin is empty. Deleted notes end up here.'
@@ -3037,7 +3162,7 @@ function renderNotes(){
     card.setAttribute('role', 'button');
     card.setAttribute('tabindex', '0');
     card.setAttribute('aria-label', `Open note: ${note.name || 'Untitled'}`);
-    const thumb = renderPageCanvas(note.pages[note.current] || note.pages[0], 240, 340);
+    const thumb = thumbCanvas(note.pages[note.current] || note.pages[0], 240, 340);
     thumb.className = 'note-thumb';
     const body = document.createElement('div'); body.className = 'note-card-body';
     const title = document.createElement('div'); title.className = 'note-card-title'; title.textContent = note.name || 'Untitled';
@@ -3085,8 +3210,9 @@ function renderNotes(){
       card.addEventListener('click', ()=> openNote(note.id));
       card.addEventListener('keydown', e =>{ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); openNote(note.id); }});
     }
-    grid.appendChild(card);
+    frag.appendChild(card);
   }
+  grid.appendChild(frag);
 }
 
 /* ---------- Note card menu (Home par har card ke neeche ⋯ button) ---------- */
@@ -4690,7 +4816,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.16';
+const APP_VERSION = '2.1.17';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
