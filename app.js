@@ -2099,7 +2099,7 @@ function openTextEditor(obj, isNew){
   ta.rows = 3;
   ta.style.left = obj.x + 'px';
   ta.style.top = (obj.y - obj.fontSize) + 'px';
-  ta.style.width = Math.max(340, obj.w + 30) + 'px';
+  ta.style.width = Math.min(Math.max(340, obj.w + 30), Math.max(340, PAGE_W - obj.x - 90)) + 'px';
   ta.style.fontSize = obj.fontSize + 'px';
   ta.style.fontFamily = obj.fontFamily || '"Caveat","Comic Sans MS",cursive';
   ta.style.color = obj.color;
@@ -2157,6 +2157,79 @@ function openTextEditor(obj, isNew){
   ta.dataset.isNew = isNew ? '1' : '';
 }
 
+const TEXT_WORD_CAP = 20000;
+function countWords(s){ const m = String(s || '').match(/\S+/g); return m ? m.length : 0; }
+function truncateWords(s, cap){
+  const re = /\S+/g;
+  let m, n = 0;
+  while((m = re.exec(s))){
+    n++;
+    if(n === cap) return s.slice(0, m.index + m[0].length);
+  }
+  return s;
+}
+function wrapTextLines(text, colX, fontSize, fontFamily){
+  const maxW = PAGE_W - colX - 40;
+  const out = [];
+  if(maxW < 140) return String(text).split('\n');
+  inkCtx.save();
+  inkCtx.font = '600 ' + Math.round(fontSize) + 'px ' + (fontFamily || 'Caveat, "Comic Sans MS", cursive');
+  const widthOf = s => inkCtx.measureText(s).width;
+  let inFence = false;
+  for(const raw of String(text).split('\n')){
+    if(/^```/.test(raw.trim())){ inFence = !inFence; out.push(raw); continue; }
+    if(inFence || !raw.trim()){ out.push(raw); continue; }
+    if(widthOf(raw) <= maxW){ out.push(raw); continue; }
+    const words = raw.split(/\s+/).filter(Boolean);
+    let line = '';
+    for(const w of words){
+      const cand = line ? line + ' ' + w : w;
+      if(line && widthOf(cand) > maxW){ out.push(line); line = w; }
+      else line = cand;
+    }
+    if(line) out.push(line);
+  }
+  inkCtx.restore();
+  return out;
+}
+function fitTextToPages(obj, page){
+  const info = { added: 0, truncated: false };
+  let text = obj.text || '';
+  if(countWords(text) > TEXT_WORD_CAP){
+    text = truncateWords(text, TEXT_WORD_CAP);
+    info.truncated = true;
+  }
+  const colX = obj.x <= PAGE_W * 0.5 ? obj.x : 48;
+  const lines = wrapTextLines(text, colX, obj.fontSize, obj.fontFamily);
+  const lh = obj.fontSize * 1.18;
+  const fitsHere = Math.max(1, Math.floor((PAGE_H - 48 - obj.y) / lh));
+  if(lines.length <= fitsHere){
+    obj.text = lines.join('\n');
+    return info;
+  }
+  obj.text = lines.slice(0, fitsHere).join('\n');
+  let rest = lines.slice(fitsHere);
+  let insertAt = state.pages.indexOf(page) + 1;
+  const TOP = 48;
+  const capLines = Math.max(1, Math.floor((PAGE_H - 48 - TOP) / lh));
+  while(rest.length){
+    let pg = state.pages[insertAt];
+    if(!pg || pg.objects.length){
+      pg = { id: uid(), name: 'Page ' + (state.pages.length + 1), paper: page.paper, objects: [] };
+      state.pages.splice(insertAt, 0, pg);
+      info.added++;
+    }
+    const chunk = rest.slice(0, capLines);
+    const no = { ...obj, id: uid(), text: chunk.join('\n'), x: colX, y: TOP };
+    measureText(no);
+    pg.objects.push(no);
+    pushHistory({ kind: 'add', pageId: pg.id, obj: no, index: pg.objects.length - 1 });
+    rest = rest.slice(chunk.length);
+    insertAt++;
+  }
+  return info;
+}
+
 function closeTextEditor(cancel){
   const ta = editingEl, obj = editingObj;
   if(!ta || !obj){ editingEl = editingObj = null; return; }
@@ -2174,9 +2247,12 @@ function closeTextEditor(cancel){
       removeObject(page.id, obj);
     } else if(newText !== editingBefore){
       obj.text = newText;
+      const fit = fitTextToPages(obj, page);
       measureText(obj);
       if(isNew) pushHistory({ kind:'add', pageId:page.id, obj, index: page.objects.indexOf(obj) });
-      else pushHistory({ kind:'text-edit', pageId:page.id, obj, before: editingBefore, after: newText });
+      else pushHistory({ kind:'text-edit', pageId:page.id, obj, before: editingBefore, after: obj.text });
+      if(fit.truncated) toast('20000 words ki limit — baaki ka text cut gaya');
+      else if(fit.added) toast('Text lamba tha — ' + fit.added + ' naye page(s) par continue ho gaya');
     }
   }
   editingBefore = null;
@@ -2278,11 +2354,6 @@ function renderPageList(){
 function switchPage(idx){
   if(editingEl) closeTextEditor(false);
   clearSelection();
-  /* gentle fade so page switches glide instead of snapping */
-  pageStack.classList.remove('page-in');
-  void pageStack.offsetWidth;
-  pageStack.classList.add('page-in');
-  setTimeout(()=> pageStack.classList.remove('page-in'), 260);
   state.current = idx;
   collabTrackPage();
   undoStack = []; redoStack = []; syncHistoryButtons();
@@ -3216,14 +3287,9 @@ armButton($('#deleteNoteBtn'), 'Tap again to move to Bin', ()=> deleteCurrentNot
 armButton($('#deleteNoteBtn2'), 'Tap again to delete', ()=> deleteCurrentNote());
 
 /* Zoom buttons */
-function animateViewport(){
-  pageStack.classList.add('vp-anim');
-  clearTimeout(pageStack._vpT);
-  pageStack._vpT = setTimeout(()=> pageStack.classList.remove('vp-anim'), 260);
-}
-$('#zoomIn').addEventListener('click', ()=>{ animateViewport(); const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1.3); });
-$('#zoomOut').addEventListener('click', ()=>{ animateViewport(); const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1/1.3); });
-$('#zoomFit').addEventListener('click', ()=>{ animateViewport(); fitPage(); });
+$('#zoomIn').addEventListener('click', ()=>{ const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1.3); });
+$('#zoomOut').addEventListener('click', ()=>{ const r = stage.getBoundingClientRect(); zoomAt(r.left + r.width/2, r.top + r.height/2, 1/1.3); });
+$('#zoomFit').addEventListener('click', ()=>{ fitPage(); });
 
 /* ---------------- Keyboard ---------------- */
 document.addEventListener('keydown', e => {
@@ -6336,7 +6402,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';

@@ -1267,11 +1267,6 @@ body.side-collapsed #sideNav .theme-row{display:none}
 #notesGrid .note-card:nth-child(11){animation-delay:350ms}
 #notesGrid .note-card:nth-child(12){animation-delay:385ms}
 
-/* programmatic zoom + page switches glide instead of snapping */
-#pageStack.vp-anim{transition:transform .21s cubic-bezier(.22,1,.36,1)}
-#pageStack.page-in{animation:pageIn .22s ease}
-@keyframes pageIn{from{opacity:.35}to{opacity:1}}
-
 /* theme switches cross-fade like a sky change */
 body{transition:background-color .35s ease}
 #sideNav,#pagesPanel,.modal-card,.sheet-card{transition:background-color .3s ease,border-color .3s ease}
@@ -1279,7 +1274,7 @@ body{transition:background-color .35s ease}
 
 @media (prefers-reduced-motion:reduce){
   .bg-orbs i{animation:none}
-  .note-card,.syl-card,#pagesPanel,.sheet-card,.modal-card,.flyout,#pageStack.page-in{animation:none}
+  .note-card,.syl-card,#pagesPanel,.sheet-card,.modal-card,.flyout{animation:none}
 }
 
 /* ================= V2.1.11: RULER, TAPE UI, SEARCH, BOARD COUNTDOWN ================= */
