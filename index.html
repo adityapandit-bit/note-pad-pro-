@@ -44,12 +44,28 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
         <span>Search writing</span>
       </button>
+      <button class="side-item" id="navPomodoro">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9.5V13l2.5 2.5M9 2.5h6"/></svg>
+        <span>Pomodoro</span>
+      </button>
+      <button class="side-item" id="navCalendar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+        <span>Calendar</span>
+      </button>
+      <button class="side-item" id="navPin">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+        <span>PIN Lock</span>
+      </button>
 
       <div class="side-head">
         <span>Tags</span>
         <button id="addFolderBtn" title="New folder / tag" aria-label="New folder">+</button>
       </div>
       <div id="folderList"></div>
+      <div class="side-head" style="margin-top:14px">
+        <span>Note Tags</span>
+      </div>
+      <div id="tagList"></div>
     </nav>
     <p class="side-foot">Notes are stored privately<br>on this device.</p>
     <div class="theme-row" aria-label="App theme">
@@ -136,6 +152,10 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.8-3 2.9-4.5 5.5-4.5s4.7 1.5 5.5 4.5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.6c2 .3 3.4 1.7 4 4.4"/></svg>
           Shared
         </button>
+        <button class="home-tab" data-tab="arch" role="tab">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v4.5H3z"/><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"/><path d="M10 13h4"/></svg>
+          Archive
+        </button>
         <button class="home-tab" data-tab="bin" role="tab">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
           Bin
@@ -154,6 +174,7 @@
         <button id="viewToggleBtn" class="grid-toggle" title="Toggle grid / list view" aria-label="Toggle grid or list view">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
         </button>
+        <button id="boardToggleBtn" class="grid-toggle" title="Kanban board view (To Do / Doing / Done)" aria-label="Toggle kanban board view"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="13" rx="1.5"/></svg></button>
       </div>
     </div>
 
@@ -216,6 +237,7 @@
         <button class="btn-primary syl-new-btn">+ New syllabus</button>
       </div>
     </section>
+      <button id="quickNoteFab" title="Quick note — turant nayi note banao" aria-label="Quick note">+</button>
   </main>
 
   <button id="homeFab" title="Create a new note" aria-label="Create a new note">
@@ -234,6 +256,7 @@
     </div>
     <input id="notebookTitle" type="text" value="New note" aria-label="Note title" spellcheck="false">
     <p id="noteTimestamp">Today</p>
+    <p id="noteStats" class="side-stats"></p>
 
     <div class="overview-card">
       <svg class="ov-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/></svg>
@@ -655,6 +678,26 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10.5h18M8 3v4M16 3v4M7 15h6M7 18h4"/></svg>
         <span>Weekly Planner</span><small>Goals for every day</small>
       </button>
+      <button data-create="tpl-meeting">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>
+        <span>Meeting Notes</span><small>Agenda · Decisions · Actions</small>
+      </button>
+      <button data-create="tpl-journal">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        <span>Daily Journal</span><small>Mood · aaj kya hua · kal</small>
+      </button>
+      <button data-create="tpl-todo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="m8 12.5 3 3 5.5-6.5"/></svg>
+        <span>To-Do List</span><small>Tick boxes ready</small>
+      </button>
+      <button data-create="tpl-study">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 2 9l10 5 10-5Z"/><path d="M6 11.5V16c0 1.5 2.7 3 6 3s6-1.5 6-3v-4.5M22 9v5"/></svg>
+        <span>Study Notes</span><small>Points · Formulae · Doubts</small>
+      </button>
+      <button data-create="tpl-budget">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 15h2"/></svg>
+        <span>Budget Tracker</span><small>Income · kharcha · bacha</small>
+      </button>
     </div>
     <div class="sheet-divider"></div>
     <button class="sheet-folder" data-create="folder">
@@ -774,12 +817,106 @@
   </div>
 </div>
 
+<div id="tagsModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-tags></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Note tags">
+    <h2>Note ke tags</h2>
+    <p class="modal-sub">Comma se alag likho — jaise: padhai, exam, important</p>
+    <label>Tags
+      <input id="tagsInput" type="text" placeholder="tag1, tag2, tag3">
+    </label>
+    <div class="modal-actions">
+      <button id="tagsCancelBtn" class="btn-ghost">Cancel</button>
+      <button id="tagsSaveBtn" class="btn-primary">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="pinModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-pin></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="PIN lock">
+    <h2>PIN Lock</h2>
+    <p class="modal-sub">4-digit PIN lagao — app khulne par PIN mangega. Ye casual privacy lock hai, data encrypt nahi hota.</p>
+    <label>Naya PIN (4 digit)
+      <input id="pinInput" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
+    </label>
+    <div class="modal-actions">
+      <button id="pinClearBtn" class="btn-danger-ghost">PIN hatao</button>
+      <button id="pinLockNowBtn" class="btn-secondary">Abhi lock karo</button>
+      <button id="pinSaveBtn" class="btn-primary">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="lockScreen" hidden>
+  <div class="lock-card">
+    <div class="lock-icon">🔒</div>
+    <h2>NotePad Pro locked hai</h2>
+    <p>Apna 4-digit PIN daalo</p>
+    <input id="lockPinInput" type="password" inputmode="numeric" maxlength="4" autocomplete="off">
+    <button id="lockUnlockBtn" class="btn-primary">Unlock</button>
+  </div>
+</div>
+
+<div id="pomodoroModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-pomo></div>
+  <div class="modal-card pomo-card" role="dialog" aria-modal="true" aria-label="Pomodoro timer">
+    <h2>Pomodoro Focus</h2>
+    <div class="pomo-presets">
+      <button class="pomo-preset" data-min="15">15 min</button>
+      <button class="pomo-preset active" data-min="25">25 min</button>
+      <button class="pomo-preset" data-min="50">50 min</button>
+    </div>
+    <div id="pomoTime" class="pomo-time">25:00</div>
+    <div class="pomo-barwrap"><div id="pomoBar"></div></div>
+    <p id="pomoStatus" class="modal-sub">Timer shuru karo aur ek kaam par dhyan lagao</p>
+    <div class="modal-actions">
+      <button id="pomoCloseBtn" class="btn-ghost">Band karo</button>
+      <button id="pomoResetBtn" class="btn-secondary">Reset</button>
+      <button id="pomoToggleBtn" class="btn-primary">Shuru karo</button>
+    </div>
+  </div>
+</div>
+
+<div id="versionModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-versions></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="Version history">
+    <h2>Version history</h2>
+    <p class="modal-sub" id="versionSub">Is note ke pichle versions — Restore dabane se purani halat wapas aa jayegi (abhi wali halat bhi pehle save ho jayegi).</p>
+    <div id="versionList" class="version-list"></div>
+    <div class="modal-actions">
+      <button id="versionCloseBtn" class="btn-ghost">Band karo</button>
+    </div>
+  </div>
+</div>
+
+<div id="calendarModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-calendar></div>
+  <div class="modal-card cal-card" role="dialog" aria-modal="true" aria-label="Calendar">
+    <h2 id="calTitle">Calendar</h2>
+    <div class="cal-nav">
+      <button id="calPrevBtn" class="btn-ghost">‹ Pehla mahina</button>
+      <button id="calTodayBtn" class="btn-secondary">Aaj</button>
+      <button id="calNextBtn" class="btn-ghost">Agla mahina ›</button>
+    </div>
+    <div class="cal-week"><span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span></div>
+    <div id="calGrid" class="cal-grid"></div>
+    <div id="calDayNotes" class="cal-day-notes"></div>
+    <div class="modal-actions">
+      <button id="calCloseBtn" class="btn-ghost">Band karo</button>
+    </div>
+  </div>
+</div>
+
 <div id="folderModal" class="modal" hidden>
   <div class="modal-backdrop" data-close-folder></div>
   <div class="modal-card" role="dialog" aria-modal="true" aria-label="New folder">
     <h2 id="folderModalTitle">New folder</h2>
     <label>Name
       <input id="folderNameInput" type="text" placeholder="e.g. Work, Study, Ideas">
+    </label>
+    <label id="folderParentRow" hidden>Parent folder (optional)
+      <select id="folderParent"></select>
     </label>
     <div class="modal-actions">
       <button id="folderCancel" class="btn-ghost">Cancel</button>

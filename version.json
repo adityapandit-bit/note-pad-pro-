@@ -1,5 +1,5 @@
 {
-  "latest": "2.1.17",
+  "latest": "2.2.0",
   "force": false,
   "releases": {
     "2.0.0": {
@@ -136,6 +136,17 @@
       "notes": [
         "Smoothness upgrade: likhte time stroke khatam hone par ab poora page dobara nahi banta — sirf aakhri curve ka hissa banta hai, stylus uthane par atkaav nahi",
         "Shape drag (rectangle/ellipse/line) ab snapshot preview se chalta hai; paper textures aur thumbnails cache hote hain — Home aur page strip turant khulte hain"
+      ]
+    },
+    "2.2.0": {
+      "notes": [
+        "Markdown typed text me: **bold**, *italic*, __underline__, `code`, headings, bullets aur - [ ] checklist — checklist par tap karke tick/uncheck karo; [[Note Name]] likho aur tap karo, wahi note khul jayega",
+        "Editor me formatting toolbar (B / I / U / H / bullet / checklist / link) aur spelling check",
+        "5 naye templates: Meeting, Journal, To-Do List, Study Notes aur Budget (Create sheet se)",
+        "Organization: notes pin karo (sabse upar dikhenge), #tags lagao aur sidebar se filter karo, Archive tab me notes chhupao, Kanban board (To Do / Doing / Done) aur sub-folders (folder ke andar folder)",
+        "Note ke 3-dots menu se TXT/HTML export, Text-to-Speech (note suno), aur Version History — har baar note khulne par purani copy safe, kabhi bhi restore karo",
+        "Sidebar me word count + padhne ka time; Home par Quick Note floating button — ek tap me nayi note",
+        "Pomodoro focus timer (15 / 25 / 45 / 60 min), Calendar view (notes kis din edit hue), aur local PIN lock — sab kuch offline, device par hi safe"
       ]
     }
   }

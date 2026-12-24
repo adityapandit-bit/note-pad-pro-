@@ -68,7 +68,7 @@ function blankNote(type, opts){
     name: opts.name || autoTitle(),
     type: type || 'handwritten',
     createdAt: Date.now(), updatedAt: Date.now(),
-    favorite: false, shared: false, deleted: false,
+    favorite: false, shared: false, deleted: false, pinned: false, archived: false, tags: [], status: 'todo', versions: [],
     folder: opts.folder || null,
     recordings: [], sources: [],
     settings: Object.assign(defaultSettings(opts.color), opts.settings || {}),
@@ -82,6 +82,10 @@ function normalizeNote(n){
   n.createdAt = n.createdAt || Date.now();
   n.updatedAt = n.updatedAt || n.createdAt;
   n.favorite = !!n.favorite; n.shared = !!n.shared; n.deleted = !!n.deleted;
+  n.pinned = !!n.pinned; n.archived = !!n.archived;
+  n.tags = Array.isArray(n.tags) ? n.tags.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim().replace(/^#+/, '').toLowerCase()).filter((t, i, a) => a.indexOf(t) === i).slice(0, 8) : [];
+  n.status = ['todo', 'doing', 'done'].includes(n.status) ? n.status : 'todo';
+  n.versions = Array.isArray(n.versions) ? n.versions : [];
   n.folder = n.folder || null;
   n.recordings = Array.isArray(n.recordings) ? n.recordings : [];
   n.sources = Array.isArray(n.sources) ? n.sources : [];
@@ -260,6 +264,7 @@ function loadLibrary(){
       if(lib && Array.isArray(lib.notes)){
         lib.notes = lib.notes.filter(n => n && Array.isArray(n.pages)).map(normalizeNote);
         lib.folders = Array.isArray(lib.folders) ? lib.folders : [];
+    lib.folders.forEach(f => { if(!f.parent) f.parent = null; });
         lib.syllabuses = (Array.isArray(lib.syllabuses) ? lib.syllabuses : []).map(normalizeSyllabus).filter(Boolean);
         if(!lib.syllabuses.length && !lib.syllabusSeeded){
           lib.syllabuses = buildDefaultSyllabuses().map(normalizeSyllabus).filter(Boolean);
@@ -1135,13 +1140,97 @@ function drawStroke(ctx, s){
 function textFont(o){
   return `600 ${o.fontSize}px ${o.fontFamily || 'Caveat, "Comic Sans MS", cursive'}`;
 }
+function mdSegments(line){
+  const segs = [];
+  let rest = line;
+  const re = /(\*\*[^*]+\*\*|__[^_]+__|\*[^*\n]+\*|`[^`]+`)/;
+  while(rest.length){
+    const m = rest.match(re);
+    if(!m){ segs.push({ t: rest }); break; }
+    if(m.index > 0) segs.push({ t: rest.slice(0, m.index) });
+    const tok = m[0];
+    if(tok.startsWith('**')) segs.push({ t: tok.slice(2, -2), b: true });
+    else if(tok.startsWith('__')) segs.push({ t: tok.slice(2, -2), u: true });
+    else if(tok.startsWith('*')) segs.push({ t: tok.slice(1, -1), i: true });
+    else segs.push({ t: tok.slice(1, -1), code: true });
+    rest = rest.slice(m.index + tok.length);
+  }
+  return segs;
+}
 function drawText(ctx, o){
   ctx.save();
   ctx.fillStyle = o.color;
-  ctx.font = textFont(o);
   ctx.textBaseline = 'alphabetic';
-  const lh = o.fontSize * 1.18;
-  o.text.split('\n').forEach((ln, i)=> ctx.fillText(ln, o.x, o.y + i * lh));
+  const baseSize = o.fontSize;
+  const lh = baseSize * 1.18;
+  const fam = o.fontFamily || 'Caveat, "Comic Sans MS", cursive';
+  const mono = 'ui-monospace, Menlo, Consolas, monospace';
+  let inCode = false;
+  o.text.split('\n').forEach((raw, i) => {
+    const y = o.y + i * lh;
+    let line = raw;
+    if(line.trim().startsWith('```')){ inCode = !inCode; return; }
+    if(inCode){
+      ctx.font = `500 ${Math.round(baseSize * 0.82)}px ${mono}`;
+      const w = ctx.measureText(line).width;
+      ctx.fillStyle = 'rgba(127,127,140,.18)';
+      ctx.fillRect(o.x - 6, y - baseSize * 0.82, w + 12, lh);
+      ctx.fillStyle = o.color;
+      ctx.fillText(line, o.x, y);
+      return;
+    }
+    let scale = 1, weight = 600;
+    const hm = line.match(/^(#{1,3})\s+(.*)$/);
+    if(hm){ scale = hm[1].length === 1 ? 1.5 : hm[1].length === 2 ? 1.28 : 1.12; weight = 800; line = hm[2]; }
+    const fpx = Math.round(baseSize * scale);
+    let x = o.x;
+    const drawSeg = seg => {
+      if(seg.code){
+        ctx.font = `500 ${Math.round(fpx * 0.82)}px ${mono}`;
+        const w0 = ctx.measureText(seg.t).width;
+        ctx.fillStyle = 'rgba(127,127,140,.18)';
+        ctx.fillRect(x - 2, y - fpx * 0.8, w0 + 4, fpx * 1.05);
+        ctx.fillStyle = o.color;
+      } else {
+        ctx.font = `${seg.i ? 'italic ' : ''}${seg.b ? 800 : weight} ${fpx}px ${fam}`;
+        ctx.fillStyle = o.color;
+      }
+      ctx.fillText(seg.t, x, y);
+      const w = ctx.measureText(seg.t).width;
+      if(seg.u) ctx.fillRect(x, y + fpx * 0.12, w, Math.max(2, fpx * 0.045));
+      x += w;
+    };
+    const cm = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/);
+    if(cm){
+      const done = cm[1].toLowerCase() === 'x';
+      const box = fpx * 0.62;
+      ctx.strokeStyle = o.color;
+      ctx.lineWidth = Math.max(2, fpx * 0.06);
+      ctx.strokeRect(x, y - box, box, box);
+      if(done){
+        ctx.beginPath();
+        ctx.moveTo(x + box * 0.18, y - box * 0.45);
+        ctx.lineTo(x + box * 0.42, y - box * 0.12);
+        ctx.lineTo(x + box * 0.85, y - box * 0.82);
+        ctx.stroke();
+      }
+      x += box + fpx * 0.35;
+      const startX = x;
+      mdSegments(cm[2]).forEach(drawSeg);
+      if(done){ ctx.fillStyle = o.color; ctx.fillRect(startX, y - fpx * 0.32, Math.max(0, x - startX), Math.max(2, fpx * 0.05)); }
+      return;
+    }
+    const bm = line.match(/^\s*[-*]\s+(.*)$/);
+    if(bm){
+      ctx.font = `${weight} ${fpx}px ${fam}`;
+      ctx.fillStyle = o.color;
+      ctx.fillText('•', x, y);
+      x += ctx.measureText('•').width + fpx * 0.35;
+      mdSegments(bm[1]).forEach(drawSeg);
+      return;
+    }
+    mdSegments(line).forEach(drawSeg);
+  });
   ctx.restore();
 }
 
@@ -1314,7 +1403,7 @@ function redo(){
 }
 function afterHistoryChange(){
   clearSelection();
-  redrawInk(); syncHistoryButtons(); scheduleSave(); renderPageListSoon();
+  redrawInk(); syncHistoryButtons(); scheduleSave(); renderPageListSoon(); refreshNoteStats();
 }
 
 /* ---------------- Toast & HUD ---------------- */
@@ -1365,6 +1454,7 @@ function applyHud(e){
 
 /* ---------------- Pointer handling (the heart of stylus support) ---------------- */
 const pointers = new Map();       // pointerId -> {x, y, type} in client coords
+let tapCand = null;
 let activeStroke = null;          // stroke being written
 let activeStrokePointer = null;
 let activeStrokeType = null;      // pointerType that started the stroke
@@ -1521,6 +1611,30 @@ function finishStroke(){
   }
   /* Auto shapes: a rough freehand circle/rect/triangle/line becomes
      the clean shape it clearly intends to be. */
+  if(tapCand && tapCand.id === s.id && PEN_TOOLS.includes(s.tool) && s.points.length <= 3 && Date.now() - tapCand.t < 500){
+    const hit = tapHitTest(page, tapCand.x, tapCand.y);
+    tapCand = null;
+    if(hit){
+      removeObject(page.id, s);
+      if(hit.kind === 'check'){
+        const before = hit.obj.text;
+        const lines = before.split('\n');
+        lines[hit.row] = lines[hit.row].replace(/\[( |x|X)\]/, hit.done ? '[ ]' : '[x]');
+        hit.obj.text = lines.join('\n');
+        measureText(hit.obj);
+        pushHistory({ kind: 'text-edit', pageId: page.id, obj: hit.obj, before, after: hit.obj.text });
+        redrawInk(); scheduleSave(); refreshNoteStats();
+        return;
+      }
+      const target = library.notes.find(n => !n.deleted && !n.archived && (n.name || '').trim().toLowerCase() === hit.name.trim().toLowerCase());
+      redrawInk(); scheduleSave();
+      if(target && target.id !== state.id) openNote(target.id);
+      else if(target) toast('Ye note pehle se khula hai');
+      else toast('Note nahi mila: ' + hit.name);
+      return;
+    }
+  }
+  tapCand = null;
   let converted = false;
   if(state.settings.autoShapes !== false && s.smooth !== false && PEN_TOOLS.includes(s.tool)){
     const det = detectShape(s.points);
@@ -1537,6 +1651,7 @@ function finishStroke(){
 
 function cancelStroke(){
   inkSnapshot = null;
+  tapCand = null;
   if(!activeStroke) return;
   removeObject(curPage().id, activeStroke);
   activeStroke = null; activeStrokePointer = null; activeStrokeType = null;
@@ -1754,6 +1869,7 @@ inkCanvas.addEventListener('pointerdown', e => {
   drawStroke(inkCtx, activeStroke);      // immediate dot feedback
   inkCtx.restore();
   resetLiveInk(activeStroke.points[0]);
+  tapCand = { t: Date.now(), x: activeStroke.points[0].x, y: activeStroke.points[0].y, sx: e.clientX, sy: e.clientY, id: activeStroke.id };
   moveCursorRing(e);
 });
 
@@ -1793,6 +1909,7 @@ inkCanvas.addEventListener('pointermove', e => {
     }
     /* getCoalescedEvents gives every hardware sample from the stylus —
        this is what makes pen lines smooth at high report rates. */
+    if(tapCand && Math.hypot(e.clientX - tapCand.sx, e.clientY - tapCand.sy) > 14) tapCand = null;
     const events = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     const pts = activeStroke.points;
     for(const ev of events){
@@ -1873,14 +1990,23 @@ stage.addEventListener('dblclick', e => {
 });
 
 /* ---------------- Typed text tool ---------------- */
-let editingEl = null, editingObj = null, editingBefore = null;
+let editingEl = null, editingObj = null, editingBefore = null, editingBar = null;
 
 function measureText(o){
   if(!o || o.type !== 'text') return;
   inkCtx.save();
-  inkCtx.font = textFont(o);
   const lines = o.text.split('\n');
-  o.w = Math.max(40, ...lines.map(l => inkCtx.measureText(l).width));
+  o.w = 40;
+  for(const raw of lines){
+    let line = raw, extra = 0, scale = 1;
+    const hm = line.match(/^(#{1,3})\s+(.*)$/);
+    if(hm){ scale = hm[1].length === 1 ? 1.5 : hm[1].length === 2 ? 1.28 : 1.12; line = hm[2]; }
+    if(/^\s*[-*]\s+\[( |x|X)\]\s+/.test(line)){ line = line.replace(/^\s*[-*]\s+\[( |x|X)\]\s+/, ''); extra = o.fontSize * 0.97; }
+    else if(/^\s*[-*]\s+/.test(line)){ line = line.replace(/^\s*[-*]\s+/, '•  '); }
+    line = line.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1').replace(/\*([^*]+)\*/g, '$1').replace(/`([^`]+)`/g, '$1');
+    inkCtx.font = `600 ${Math.round(o.fontSize * scale)}px ${o.fontFamily || 'Caveat, "Comic Sans MS", cursive'}`;
+    o.w = Math.max(o.w, inkCtx.measureText(line).width + extra);
+  }
   o.h = o.fontSize * 1.18 * lines.length;
   inkCtx.restore();
 }
@@ -1909,6 +2035,54 @@ function handleTextTap(pos){
   openTextEditor(o, true);
 }
 
+function wikilinkAt(o, raw, x){
+  let line = raw, xoff = o.x, scale = 1;
+  const hm = line.match(/^(#{1,3})\s+(.*)$/);
+  if(hm){ scale = hm[1].length === 1 ? 1.5 : hm[1].length === 2 ? 1.28 : 1.12; line = hm[2]; }
+  const cm = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+/);
+  if(cm){ line = line.slice(cm[0].length); xoff += o.fontSize * 0.97; }
+  else { const bm = line.match(/^\s*[-*]\s+/); if(bm){ line = line.slice(bm[0].length); xoff += o.fontSize * 0.85; } }
+  const strip = t => t.replace(/\*\*|__|\*|`/g, '');
+  inkCtx.save();
+  inkCtx.font = `600 ${Math.round(o.fontSize * scale)}px ${o.fontFamily || 'Caveat, "Comic Sans MS", cursive'}`;
+  let cx = xoff, idx = 0;
+  const spans = [];
+  while(idx < line.length){
+    const st = line.indexOf('[[', idx);
+    const en = st > -1 ? line.indexOf(']]', st + 2) : -1;
+    if(st === -1 || en === -1) break;
+    if(st > idx) cx += inkCtx.measureText(strip(line.slice(idx, st))).width;
+    const name = line.slice(st + 2, en);
+    const wFull = inkCtx.measureText(strip(line.slice(st, en + 2))).width;
+    spans.push({ x0: cx, x1: cx + wFull, name });
+    cx += wFull;
+    idx = en + 2;
+  }
+  inkCtx.restore();
+  for(const sp of spans) if(x >= sp.x0 - 4 && x <= sp.x1 + 4) return sp.name;
+  return null;
+}
+function tapHitTest(page, x, y){
+  const objs = page.objects || [];
+  for(let oi = objs.length - 1; oi >= 0; oi--){
+    const o = objs[oi];
+    if(o.type !== 'text' || !o.text) continue;
+    const lh = o.fontSize * 1.18;
+    const row = Math.floor((y - (o.y - o.fontSize)) / lh);
+    const lines = o.text.split('\n');
+    if(row < 0 || row >= lines.length) continue;
+    const ry = o.y + row * lh;
+    if(y < ry - lh * 0.95 || y > ry + lh * 0.35) continue;
+    if(x < o.x - 14 || x > o.x + (o.w || 0) + 14) continue;
+    const raw = lines[row];
+    const cm = raw.match(/^\s*[-*]\s+\[( |x|X)\]/);
+    if(cm && x < o.x + o.fontSize * 1.7) return { kind: 'check', obj: o, row, done: cm[1].toLowerCase() === 'x' };
+    const link = wikilinkAt(o, raw, x);
+    if(link) return { kind: 'link', name: link };
+  }
+  return null;
+}
+
 function openTextEditor(obj, isNew){
   if(editingEl) closeTextEditor(false);
   editingObj = obj; editingBefore = obj.text;
@@ -1930,6 +2104,41 @@ function openTextEditor(obj, isNew){
     ta.style.background = lum < 140 ? 'rgba(255,252,230,.95)' : 'rgba(20,21,26,.9)';
   }
   ta.setAttribute('aria-label', 'Edit text');
+  ta.spellcheck = true;
+  ta.setAttribute('autocorrect', 'on');
+  ta.setAttribute('autocapitalize', 'sentences');
+  const bar = document.createElement('div');
+  bar.className = 'text-editor-bar';
+  bar.style.left = obj.x + 'px';
+  bar.style.top = Math.max(6, obj.y - obj.fontSize - 40) + 'px';
+  const mkBtn = (label, title, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.title = title;
+    b.addEventListener('pointerdown', ev => { ev.preventDefault(); ev.stopPropagation(); fn(); });
+    bar.appendChild(b);
+    return b;
+  };
+  const wrapSel = (before, after) => {
+    const s0 = ta.selectionStart ?? ta.value.length, e0 = ta.selectionEnd ?? ta.value.length;
+    const sel = ta.value.slice(s0, e0) || 'text';
+    ta.value = ta.value.slice(0, s0) + before + sel + after + ta.value.slice(e0);
+    ta.focus(); ta.setSelectionRange(s0 + before.length, s0 + before.length + sel.length);
+  };
+  const linePrefix = prefix => {
+    const s0 = ta.selectionStart ?? 0;
+    const ls = ta.value.lastIndexOf('\n', Math.max(0, s0 - 1)) + 1;
+    ta.value = ta.value.slice(0, ls) + prefix + ta.value.slice(ls);
+    ta.focus(); ta.setSelectionRange(s0 + prefix.length, s0 + prefix.length);
+  };
+  mkBtn('B', 'Bold', () => wrapSel('**', '**'));
+  mkBtn('I', 'Italic', () => wrapSel('*', '*')).style.fontStyle = 'italic';
+  mkBtn('U', 'Underline', () => wrapSel('__', '__')).style.textDecoration = 'underline';
+  mkBtn('H', 'Heading', () => linePrefix('# '));
+  mkBtn('•', 'Bullet list', () => linePrefix('- '));
+  mkBtn('☑', 'Checklist task', () => linePrefix('- [ ] '));
+  mkBtn('🔗', 'Link to another note [[ ]]', () => wrapSel('[[', ']]'));
+  pageStack.appendChild(bar);
+  editingBar = bar;
   pageStack.appendChild(ta);
   editingEl = ta;
   ta.focus(); ta.select();
@@ -1946,6 +2155,7 @@ function closeTextEditor(cancel){
   const ta = editingEl, obj = editingObj;
   if(!ta || !obj){ editingEl = editingObj = null; return; }
   editingEl = null; editingObj = null;
+  if(editingBar){ editingBar.remove(); editingBar = null; }
   ta.remove();
   const page = curPage();
   if(cancel){
@@ -1964,7 +2174,7 @@ function closeTextEditor(cancel){
     }
   }
   editingBefore = null;
-  redrawInk(); scheduleSave(); renderPageListSoon();
+  redrawInk(); scheduleSave(); renderPageListSoon(); refreshNoteStats();
 }
 
 /* ---------------- Pages UI ---------------- */
@@ -3063,6 +3273,7 @@ document.addEventListener('keyup', e => { if(e.key === ' ') spaceDown = false; }
 /* ================= Library home, creation & screen flow ================= */
 const homeView = $('#homeView'), editorView = $('#editorView');
 let homeTab = 'all', homeSort = 'modified', homeQuery = '', homeFolder = null, homeListMode = false;
+let homeTag = null, homeBoard = false;
 
 function fmtDate(ts){
   return new Date(ts).toLocaleDateString(undefined, { day:'numeric', month:'short', year:'numeric' });
@@ -3120,43 +3331,32 @@ function noteSearchText(n){
     if(o.type === 'text') s += o.text + ' ';
   for(const r of n.recordings || []) s += r.name + ' ';
   for(const r of n.sources || []) s += (r.title || '') + ' ' + (r.url || '') + ' ' + (r.name || '');
+  s += ' ' + (n.tags || []).join(' ') + ' ';
   return s.toLowerCase();
 }
 function visibleNotes(){
-  let list = library.notes.filter(n => homeTab === 'bin' ? n.deleted : !n.deleted);
+  let list;
+  if(homeTab === 'bin') list = library.notes.filter(n => n.deleted);
+  else if(homeTab === 'arch') list = library.notes.filter(n => n.archived && !n.deleted);
+  else list = library.notes.filter(n => !n.deleted && !n.archived);
   if(homeTab === 'favorites') list = list.filter(n => n.favorite);
   if(homeTab === 'shared') list = list.filter(n => n.shared);
-  if(homeFolder) list = list.filter(n => n.folder === homeFolder);
+  if(homeTag) list = list.filter(n => (n.tags || []).includes(homeTag));
+  if(homeFolder){
+    const ids = new Set([homeFolder]);
+    library.folders.filter(f => f.parent === homeFolder).forEach(f => ids.add(f.id));
+    list = list.filter(n => ids.has(n.folder));
+  }
   if(homeQuery) list = list.filter(n => noteSearchText(n).includes(homeQuery));
   list = list.slice();
-  if(homeSort === 'modified') list.sort((a,b) => b.updatedAt - a.updatedAt);
-  else if(homeSort === 'created') list.sort((a,b) => b.createdAt - a.createdAt);
-  else list.sort((a,b) => (a.name||'').localeCompare(b.name||''));
+  if(homeSort === 'modified') list.sort((a, b) => b.updatedAt - a.updatedAt);
+  else if(homeSort === 'created') list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  else list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  if(homeTab !== 'bin') list.sort((a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)));
   return list;
 }
 
-function renderNotes(){
-  closeCardMenu();
-  updateGreeting();
-  const grid = $('#notesGrid'), wrap = $('#notesWrap'), empty = $('#emptyState'), msg = $('#notesEmptyMsg');
-  grid.classList.toggle('list-mode', homeListMode);
-  const alive = library.notes.filter(n => !n.deleted).length;
-  const showEmpty = homeTab === 'all' && !homeQuery && !homeFolder && alive === 0;
-  empty.hidden = !showEmpty; wrap.hidden = showEmpty;
-  if(showEmpty) return;
-  const notes = visibleNotes();
-  grid.innerHTML = '';
-  const frag = document.createDocumentFragment();
-  msg.hidden = notes.length > 0;
-  if(!notes.length){
-    msg.textContent = homeTab === 'bin' ? 'The Bin is empty. Deleted notes end up here.'
-      : homeQuery ? `No notes match “${homeQuery}”.`
-      : homeFolder ? 'No notes in this folder yet.'
-      : homeTab === 'favorites' ? 'No favorites yet — star a note to pin it here.'
-      : homeTab === 'shared' ? 'Nothing shared yet — mark a note as Shared from its ⋯ menu.'
-      : 'No notes here yet.';
-  }
-  for(const note of notes){
+function buildNoteCard(note){
     const card = document.createElement('div');
     card.className = 'note-card';
     card.setAttribute('role', 'button');
@@ -3173,6 +3373,7 @@ function renderNotes(){
     sp.textContent = `${tm.label} · ${fmtDate(note.updatedAt)} · ${note.pages.length} page${note.pages.length > 1 ? 's' : ''}`;
     meta.appendChild(sp);
     if(note.favorite){ const st = document.createElement('span'); st.className = 'fav-star'; st.innerHTML = STAR_SVG; meta.appendChild(st); }
+    if(note.pinned){ const pb = document.createElement('span'); pb.className = 'pin-badge'; pb.textContent = '📌'; pb.title = 'Pinned notes upar rehte hain'; meta.appendChild(pb); }
     const foot = document.createElement('div');
     foot.className = 'note-card-foot';
     const menuBtn = document.createElement('button');
@@ -3186,6 +3387,17 @@ function renderNotes(){
     });
     foot.append(meta, menuBtn);
     body.append(title, foot);
+    if(note.tags && note.tags.length){
+      const tagsRow = document.createElement('div');
+      tagsRow.className = 'note-tags';
+      for(const t of note.tags){
+        const chip = document.createElement('span');
+        chip.className = 'note-tagchip';
+        chip.textContent = '#' + t;
+        tagsRow.appendChild(chip);
+      }
+      body.appendChild(tagsRow);
+    }
     if(homeTab === 'bin'){
       const acts = document.createElement('div'); acts.className = 'note-card-actions';
       const restore = document.createElement('button'); restore.className = 'restore-btn'; restore.textContent = 'Restore';
@@ -3210,9 +3422,53 @@ function renderNotes(){
       card.addEventListener('click', ()=> openNote(note.id));
       card.addEventListener('keydown', e =>{ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); openNote(note.id); }});
     }
-    frag.appendChild(card);
+    return card;
+  }
+
+function renderNotes(){
+  closeCardMenu();
+  updateGreeting();
+  const grid = $('#notesGrid'), wrap = $('#notesWrap'), empty = $('#emptyState'), msg = $('#notesEmptyMsg');
+  grid.classList.toggle('list-mode', homeListMode);
+  const alive = library.notes.filter(n => !n.deleted).length;
+  const showEmpty = homeTab === 'all' && !homeQuery && !homeFolder && alive === 0;
+  empty.hidden = !showEmpty; wrap.hidden = showEmpty;
+  if(showEmpty) return;
+  const notes = visibleNotes();
+  grid.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  msg.hidden = notes.length > 0;
+  if(!notes.length){
+    msg.textContent = homeTab === 'arch' ? 'Archive khaali hai — yahan notes chhupte hain, delete nahi hote.' : homeTab === 'bin' ? 'The Bin is empty. Deleted notes end up here.'
+      : homeQuery ? `No notes match “${homeQuery}”.`
+      : homeFolder ? 'No notes in this folder yet.'
+      : homeTab === 'favorites' ? 'No favorites yet — star a note to pin it here.'
+      : homeTab === 'shared' ? 'Nothing shared yet — mark a note as Shared from its ⋯ menu.'
+      : 'No notes here yet.';
+  }
+  if(homeBoard && homeTab === 'all'){
+    grid.classList.add('board-view');
+    grid.classList.remove('list-mode');
+    const cols = [['todo', 'To Do'], ['doing', 'Doing'], ['done', 'Done']];
+    for(const [key, label] of cols){
+      const col = document.createElement('div');
+      col.className = 'board-col';
+      const head = document.createElement('div');
+      head.className = 'board-col-head';
+      const inCol = notes.filter(n => (n.status || 'todo') === key);
+      const hs = document.createElement('span'); hs.textContent = label;
+      const hc = document.createElement('span'); hc.textContent = inCol.length;
+      head.append(hs, hc);
+      col.appendChild(head);
+      for(const n of inCol) col.appendChild(buildNoteCard(n));
+      frag.appendChild(col);
+    }
+  } else {
+    grid.classList.remove('board-view');
+    for(const note of notes) frag.appendChild(buildNoteCard(note));
   }
   grid.appendChild(frag);
+  renderTags();
 }
 
 /* ---------- Note card menu (Home par har card ke neeche ⋯ button) ---------- */
@@ -3228,6 +3484,13 @@ const NCM_ICONS = {
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>',
   restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 3h6l1 7 3 3H5l3-3Z"/></svg>',
+  archive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v4.5H3z"/><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"/><path d="M10 13h4"/></svg>',
+  tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 2.6H3v9.6l8.5 8.5a2 2 0 0 0 2.8 0l6.4-6.4a2 2 0 0 0 0-2.8Z"/><circle cx="7.5" cy="7.5" r="1.3"/></svg>',
+  board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="13" rx="1.5"/></svg>',
+  file: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/></svg>',
+  speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>',
+  history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3.5 2"/></svg>',
   check: '<svg class="ncm-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
 };
 function cardMenuEl(){ return document.getElementById('noteCardMenu'); }
@@ -3278,6 +3541,7 @@ function armMenuItem(btn, armedLabel, fn){
 }
 function moveNoteToBin(note){
   note.deleted = true;
+  note.archived = false;
   if(library.activeId === note.id)
     library.activeId = (library.notes.find(n => !n.deleted) || {}).id || null;
   persistLibrary(); renderNotes(); renderFolders();
@@ -3333,7 +3597,25 @@ function showFolderPicker(note, anchor){
     m.appendChild(d);
   }
   for(const f of library.folders)
-    m.appendChild(ncmItem('folder', f.name, { checked: note.folder === f.id, onClick: () => pick(f.id) }));
+    m.appendChild(ncmItem('folder', (f.parent ? '↳ ' : '') + f.name, { checked: note.folder === f.id, onClick: () => pick(f.id) }));
+  positionCardMenu(anchor);
+}
+function showStatusPicker(note, anchor){
+  const m = cardMenuEl();
+  if(!m) return;
+  m.innerHTML = '';
+  m.appendChild(ncmItem('back', 'Peeche — sare options', { onClick: () => { buildCardMenu(note, anchor); positionCardMenu(anchor); } }));
+  const head = document.createElement('div');
+  head.className = 'ncm-head';
+  head.textContent = 'Note ki status kya hai?';
+  m.appendChild(head);
+  for(const [key, label] of [['todo', 'To Do'], ['doing', 'Doing'], ['done', 'Done']]){
+    m.appendChild(ncmItem('board', label, { checked: (note.status || 'todo') === key, onClick: () => {
+      note.status = key; note.updatedAt = Date.now();
+      closeCardMenu(); persistLibrary(); renderNotes();
+      toast('Status: ' + label);
+    }}));
+  }
   positionCardMenu(anchor);
 }
 function buildCardMenu(note, anchor){
@@ -3382,6 +3664,14 @@ function buildCardMenu(note, anchor){
     persistLibrary(); renderNotes();
     toast(note.shared ? 'Marked as Shared — find it under the Shared tab' : 'No longer shared');
   }}));
+  m.appendChild(ncmItem('pin', note.pinned ? 'Unpin karo (upar se hatao)' : 'Upar pin karo', { checked: !!note.pinned, onClick: () => {
+    closeCardMenu();
+    note.pinned = !note.pinned; note.updatedAt = Date.now();
+    persistLibrary(); renderNotes();
+    toast(note.pinned ? 'Note upar pin ho gaya' : 'Pin hat gaya');
+  }}));
+  m.appendChild(ncmItem('tag', 'Tags lagao…', { onClick: () => { closeCardMenu(); openTagsModal(note); } }));
+  m.appendChild(ncmItem('board', 'Status badlo…', { onClick: () => showStatusPicker(note, anchor) }));
   divider();
   m.appendChild(ncmItem('copy', 'Copy banao (Duplicate)', { onClick: () => {
     closeCardMenu();
@@ -3397,7 +3687,17 @@ function buildCardMenu(note, anchor){
     closeCardMenu();
     printNotePages(note);
   }}));
+  m.appendChild(ncmItem('file', 'TXT download karo', { onClick: () => { closeCardMenu(); exportNoteTxt(note); } }));
+  m.appendChild(ncmItem('file', 'HTML download karo', { onClick: () => { closeCardMenu(); exportNoteHtml(note); } }));
+  m.appendChild(ncmItem('speaker', 'Sunao (Text-to-Speech)', { onClick: () => { closeCardMenu(); toggleReadAloud(note); } }));
   divider();
+  m.appendChild(ncmItem('history', 'Version history…', { onClick: () => { closeCardMenu(); openVersionModal(note); } }));
+  m.appendChild(ncmItem('archive', note.archived ? 'Archive se bahar nikalo' : 'Archive karo', { onClick: () => {
+    closeCardMenu();
+    note.archived = !note.archived; note.updatedAt = Date.now();
+    persistLibrary(); renderNotes(); renderFolders();
+    toast(note.archived ? 'Note archive ho gaya' : 'Note wapas aa gaya');
+  }}));
   m.appendChild(ncmItem('trash', 'Delete (Bin me bhejo)', { danger: true, onClick: btn =>
     armMenuItem(btn, 'Tap again to move to Bin', () => {
       closeCardMenu();
@@ -3481,22 +3781,532 @@ if(renameInputEl) renameInputEl.addEventListener('keydown', e => {
   if(e.key === 'Enter') saveRenameNote();
 });
 
+/* ---------- Tags, exports, TTS, versions, stats (v2.2.0) ---------- */
+function syncTabButtons(){
+  document.querySelectorAll('.home-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === homeTab));
+}
+function renderTags(){
+  const wrapEl = document.getElementById('tagList');
+  if(!wrapEl) return;
+  const counts = new Map();
+  for(const n of library.notes){
+    if(n.deleted || n.archived) continue;
+    for(const t of (n.tags || [])) counts.set(t, (counts.get(t) || 0) + 1);
+  }
+  wrapEl.innerHTML = '';
+  if(!counts.size){
+    const p = document.createElement('div');
+    p.className = 'folder-item';
+    p.style.cursor = 'default';
+    p.style.opacity = '.65';
+    p.textContent = 'Abhi koi tag nahi';
+    wrapEl.appendChild(p);
+    return;
+  }
+  [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0])).forEach(([t, c]) => {
+    const b = document.createElement('button');
+    b.className = 'folder-item' + (homeTag === t ? ' active' : '');
+    const s = document.createElement('span'); s.textContent = '#' + t;
+    const cnt = document.createElement('span'); cnt.className = 'f-count'; cnt.textContent = c;
+    b.append(s, cnt);
+    b.addEventListener('click', () => {
+      homeTag = homeTag === t ? null : t;
+      if(homeTag && homeTab !== 'bin' && homeTab !== 'arch') homeTab = 'all';
+      syncTabButtons();
+      renderNotes();
+    });
+    wrapEl.appendChild(b);
+  });
+}
+let taggingNoteId = null;
+function openTagsModal(note){
+  taggingNoteId = note.id;
+  const inp = document.getElementById('tagsInput');
+  if(inp) inp.value = (note.tags || []).join(', ');
+  const m = document.getElementById('tagsModal');
+  if(m) m.hidden = false;
+  if(inp) setTimeout(() => { inp.focus(); inp.select(); }, 40);
+}
+function closeTagsModal(){
+  const m = document.getElementById('tagsModal');
+  if(m) m.hidden = true;
+  taggingNoteId = null;
+}
+const tagsSaveBtn = document.getElementById('tagsSaveBtn');
+if(tagsSaveBtn) tagsSaveBtn.addEventListener('click', () => {
+  const note = library.notes.find(n => n.id === taggingNoteId);
+  if(note){
+    const raw = (document.getElementById('tagsInput').value || '').toLowerCase();
+    note.tags = [...new Set(raw.split(/[\s,]+/).map(t => t.replace(/^#+/, '').trim()).filter(Boolean))].slice(0, 8);
+    note.updatedAt = Date.now();
+    persistLibrary(); renderNotes();
+    toast(note.tags.length ? 'Tags lag gaye: ' + note.tags.map(t => '#' + t).join(' ') : 'Tags hataye gaye');
+  }
+  closeTagsModal();
+});
+const tagsCancelBtn = document.getElementById('tagsCancelBtn');
+if(tagsCancelBtn) tagsCancelBtn.addEventListener('click', closeTagsModal);
+const tagsBackdrop = document.querySelector('[data-close-tags]');
+if(tagsBackdrop) tagsBackdrop.addEventListener('click', closeTagsModal);
+const tagsInputEl = document.getElementById('tagsInput');
+if(tagsInputEl) tagsInputEl.addEventListener('keydown', e => { if(e.key === 'Enter'){ e.preventDefault(); const b = document.getElementById('tagsSaveBtn'); if(b) b.click(); } });
+
+function escapeHtml(s){ return String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function downloadTextFile(filename, text, type){
+  const blob = new Blob([text], { type: type || 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => { try{ URL.revokeObjectURL(a.href); }catch(e){} }, 4000);
+}
+function safeFileName(name){
+  return ((name || 'note').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase()) || 'note';
+}
+function notePlainText(note){
+  const out = ['# ' + (note.name || 'Untitled note'), ''];
+  (note.pages || []).forEach((pg, pi) => {
+    out.push('--- Page ' + (pi + 1) + (pg.name ? ' · ' + pg.name : '') + ' ---', '');
+    let hasText = false;
+    for(const o of pg.objects || []){
+      if(o.type === 'text'){ out.push(o.text, ''); hasText = true; }
+    }
+    const strokes = (pg.objects || []).filter(o => o.type === 'stroke').length;
+    if(strokes) out.push('[Is page par ' + strokes + ' handwriting/drawing strokes hain — poore page ke liye PDF/PNG export dekho.]', '');
+    if(!hasText && !strokes) out.push('(khaali page)', '');
+  });
+  return out.join('\n');
+}
+function exportNoteTxt(note){
+  downloadTextFile(safeFileName(note.name) + '.txt', notePlainText(note));
+  toast('TXT download ho gaya');
+}
+function exportNoteHtml(note){
+  const pagesHtml = (note.pages || []).map((pg, pi) => {
+    let img = '';
+    try {
+      const c = renderPageCanvas(pg, 900, Math.round(900 * PAGE_H / PAGE_W));
+      img = '<img src="' + c.toDataURL('image/png') + '" alt="Page ' + (pi + 1) + '">';
+    } catch(e){}
+    let text = '';
+    for(const o of pg.objects || []) if(o.type === 'text') text += '<pre>' + escapeHtml(o.text) + '</pre>';
+    return '<h2>Page ' + (pi + 1) + '</h2>' + img + text;
+  }).join('\n');
+  const html = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' + escapeHtml(note.name || 'Note') + '</title>\n<style>body{font-family:Georgia,serif;max-width:820px;margin:24px auto;padding:0 16px 40px;color:#222;line-height:1.55}h1{font-size:28px}h2{font-size:19px;margin-top:34px}img{width:100%;border:1px solid #ddd;border-radius:8px;display:block}pre{white-space:pre-wrap;background:#f6f6f6;border:1px solid #e4e4e4;padding:12px 14px;border-radius:8px;font-family:inherit}</style>\n</head>\n<body>\n<h1>' + escapeHtml(note.name || 'Untitled note') + '</h1>\n' + pagesHtml + '\n</body>\n</html>';
+  downloadTextFile(safeFileName(note.name) + '.html', html, 'text/html;charset=utf-8');
+  toast('HTML file download ho gayi');
+}
+let ttsOn = false;
+function toggleReadAloud(note){
+  if(!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined'){
+    toast('Is device/browser me sunane (TTS) ka support nahi hai');
+    return;
+  }
+  if(ttsOn){ try{ window.speechSynthesis.cancel(); }catch(e){} ttsOn = false; toast('Padhna band ho gaya'); return; }
+  const raw = (note.pages || []).flatMap(pg => (pg.objects || []).filter(o => o.type === 'text').map(o => o.text)).join('. ');
+  const plain = raw.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1').replace(/\*([^*]+)\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/^#{1,3}\s+/gm, '').replace(/^\s*[-*]\s+\[( |x|X)\]\s+/gm, m => /x/i.test(m) ? 'done: ' : '').replace(/^\s*[-*]\s+/gm, '').replace(/\[\[([^\]]+)\]\]/g, '$1').replace(/\s+/g, ' ').trim();
+  if(!plain){ toast('Is note me padhne layak typed text nahi hai (saari handwriting hai)'); return; }
+  const u = new SpeechSynthesisUtterance(plain.slice(0, 4000));
+  u.lang = 'en-IN';
+  u.onend = () => { ttsOn = false; };
+  u.onerror = () => { ttsOn = false; };
+  try{ window.speechSynthesis.speak(u); }catch(e){ toast('TTS shuru nahi hua'); return; }
+  ttsOn = true;
+  toast('Note sunaya ja raha hai… dobara dabane se band hoga');
+}
+function snapshotNote(note){
+  try{
+    note.versions = Array.isArray(note.versions) ? note.versions : [];
+    note.versions.unshift({
+      at: Date.now(),
+      name: note.name || '',
+      current: note.current || 0,
+      pages: JSON.parse(JSON.stringify(note.pages || []))
+    });
+    if(note.versions.length > 8) note.versions.length = 8;
+  }catch(e){}
+}
+function snapshotNoteIfChanged(note){
+  if(!note || note.deleted) return;
+  const hasContent = (note.pages || []).some(p => p.objects && p.objects.length);
+  if(!hasContent) return;
+  const last = (note.versions || [])[0];
+  if(last && note.updatedAt && last.at >= note.updatedAt) return;
+  snapshotNote(note);
+}
+let versionNoteId = null;
+function openVersionModal(note){
+  versionNoteId = note.id;
+  const list = document.getElementById('versionList');
+  const m = document.getElementById('versionModal');
+  if(!list || !m) return;
+  list.innerHTML = '';
+  const vers = note.versions || [];
+  if(!vers.length){
+    const p = document.createElement('div');
+    p.className = 'ncm-note';
+    p.textContent = 'Abhi koi version save nahi hai. Note kholte hi khud snapshot save hogi.';
+    list.appendChild(p);
+  }
+  for(const v of vers){
+    const row = document.createElement('div');
+    row.className = 'version-row';
+    const meta = document.createElement('div');
+    const when = document.createElement('div');
+    when.className = 'v-meta';
+    when.textContent = new Date(v.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const sub = document.createElement('div');
+    sub.className = 'v-sub';
+    sub.textContent = (v.pages || []).length + ' pages · ' + ((v.pages || []).reduce((a, p) => a + (p.objects || []).length, 0)) + ' items';
+    meta.append(when, sub);
+    const btn = document.createElement('button');
+    btn.className = 'btn-secondary';
+    btn.textContent = 'Restore';
+    btn.addEventListener('click', () => {
+      snapshotNote(note);
+      note.pages = JSON.parse(JSON.stringify(v.pages || []));
+      note.current = Math.min(v.current || 0, Math.max(0, note.pages.length - 1));
+      if(v.name) note.name = v.name;
+      note.updatedAt = Date.now();
+      persistLibrary();
+      closeVersionModal();
+      renderNotes(); renderFolders();
+      toast('Purana version restore ho gaya');
+    });
+    row.append(meta, btn);
+    list.appendChild(row);
+  }
+  m.hidden = false;
+}
+function closeVersionModal(){
+  const m = document.getElementById('versionModal');
+  if(m) m.hidden = true;
+  versionNoteId = null;
+}
+const versionCloseBtn = document.getElementById('versionCloseBtn');
+if(versionCloseBtn) versionCloseBtn.addEventListener('click', closeVersionModal);
+const versionBackdrop = document.querySelector('[data-close-versions]');
+if(versionBackdrop) versionBackdrop.addEventListener('click', closeVersionModal);
+function refreshNoteStats(){
+  const el = document.getElementById('noteStats');
+  if(!el || !state) return;
+  let words = 0;
+  for(const pg of state.pages || []) for(const o of pg.objects || []){
+    if(o.type === 'text' && o.text) words += o.text.replace(/[#*_`>~-]/g, ' ').split(/\s+/).filter(Boolean).length;
+  }
+  const mins = words ? Math.max(1, Math.round(words / 200)) : 0;
+  el.textContent = (state.pages || []).length + ' pages · ' + words + ' words' + (words ? ' · ~' + mins + ' min read' : '');
+}
+const boardToggleBtn = document.getElementById('boardToggleBtn');
+if(boardToggleBtn) boardToggleBtn.addEventListener('click', () => {
+  homeBoard = !homeBoard;
+  if(homeBoard) homeListMode = false;
+  boardToggleBtn.classList.toggle('active', homeBoard);
+  renderNotes();
+});
+
+/* ---------- Pomodoro, PIN lock, Calendar, Quick FAB (v2.2.0) ---------- */
+const quickNoteFab = document.getElementById('quickNoteFab');
+if(quickNoteFab) quickNoteFab.addEventListener('click', () => openSheet());
+
+/* Pomodoro focus timer */
+let pomoTotal = 25 * 60, pomoLeft = 25 * 60, pomoTimerId = null, pomoEndAt = 0;
+function pomoFmt(sec){
+  sec = Math.max(0, sec);
+  return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+}
+function pomoSetStatus(t){
+  const st = document.getElementById('pomoStatus');
+  if(st) st.textContent = t;
+}
+function pomoRender(){
+  const t = document.getElementById('pomoTime');
+  if(t) t.textContent = pomoFmt(pomoLeft);
+  const bar = document.getElementById('pomoBar');
+  if(bar) bar.style.width = (pomoTotal ? ((pomoTotal - pomoLeft) / pomoTotal) * 100 : 0) + '%';
+  const tg = document.getElementById('pomoToggleBtn');
+  if(tg) tg.textContent = pomoTimerId ? 'Ruko (Pause)' : 'Shuru karo';
+}
+function pomoStop(){
+  if(pomoTimerId){ clearInterval(pomoTimerId); pomoTimerId = null; }
+}
+function pomoBeep(){
+  try{
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(AC){
+      const ac = new AC();
+      [0, 0.18, 0.36].forEach(off => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.frequency.value = 880;
+        o.connect(g); g.connect(ac.destination);
+        g.gain.setValueAtTime(0.12, ac.currentTime + off);
+        g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + off + 0.16);
+        o.start(ac.currentTime + off); o.stop(ac.currentTime + off + 0.18);
+      });
+    }
+  }catch(e){}
+  try{ if(navigator.vibrate) navigator.vibrate([200, 100, 200]); }catch(e){}
+}
+function pomoTick(){
+  pomoLeft = Math.max(0, Math.round((pomoEndAt - Date.now()) / 1000));
+  if(pomoLeft <= 0){
+    pomoStop();
+    pomoBeep();
+    pomoSetStatus('Focus session complete! Break lo 🎉');
+    toast('Pomodoro complete! Break lo 🎉');
+    pomoLeft = pomoTotal;
+  }
+  pomoRender();
+}
+const pomoToggleBtn = document.getElementById('pomoToggleBtn');
+if(pomoToggleBtn) pomoToggleBtn.addEventListener('click', () => {
+  if(pomoTimerId){
+    pomoStop();
+    pomoSetStatus('Timer ruka hai — Shuru karo dabane se wahi se chalega');
+  } else {
+    if(pomoLeft <= 0 || pomoLeft > pomoTotal) pomoLeft = pomoTotal;
+    pomoEndAt = Date.now() + pomoLeft * 1000;
+    pomoTimerId = setInterval(pomoTick, 250);
+    pomoSetStatus('Focus… phone side me rakho 📵');
+  }
+  pomoRender();
+});
+const pomoResetBtn = document.getElementById('pomoResetBtn');
+if(pomoResetBtn) pomoResetBtn.addEventListener('click', () => {
+  pomoStop();
+  pomoLeft = pomoTotal;
+  pomoSetStatus('Timer ready hai');
+  pomoRender();
+});
+document.querySelectorAll('.pomo-preset').forEach(b => b.addEventListener('click', () => {
+  pomoStop();
+  pomoTotal = (+b.dataset.min || 25) * 60;
+  pomoLeft = pomoTotal;
+  document.querySelectorAll('.pomo-preset').forEach(x => x.classList.toggle('active', x === b));
+  pomoSetStatus('Timer ready hai');
+  pomoRender();
+}));
+const navPomodoro = document.getElementById('navPomodoro');
+if(navPomodoro) navPomodoro.addEventListener('click', () => {
+  closeSideNav();
+  const m = document.getElementById('pomodoroModal');
+  if(m) m.hidden = false;
+  pomoRender();
+});
+const pomoCloseBtn = document.getElementById('pomoCloseBtn');
+if(pomoCloseBtn) pomoCloseBtn.addEventListener('click', () => { const m = document.getElementById('pomodoroModal'); if(m) m.hidden = true; });
+const pomoBackdrop = document.querySelector('[data-close-pomo]');
+if(pomoBackdrop) pomoBackdrop.addEventListener('click', () => { const m = document.getElementById('pomodoroModal'); if(m) m.hidden = true; });
+
+/* PIN lock — casual privacy screen (app data itself is not encrypted) */
+function pinHash(pin){
+  let h = 5381;
+  const str = 'npp:' + pin;
+  for(let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+  return 'h' + (h >>> 0).toString(36);
+}
+function getPinHash(){ try{ return localStorage.getItem('np_pin'); }catch(e){ return null; } }
+function setPinHash(v){ try{ if(v) localStorage.setItem('np_pin', v); else localStorage.removeItem('np_pin'); }catch(e){} }
+function showLockScreen(){
+  const l = document.getElementById('lockScreen');
+  if(l) l.hidden = false;
+  const inp = document.getElementById('lockPinInput');
+  if(inp){ inp.value = ''; setTimeout(() => inp.focus(), 60); }
+}
+function hideLockScreen(){
+  const l = document.getElementById('lockScreen');
+  if(l) l.hidden = true;
+}
+function tryUnlock(){
+  const inp = document.getElementById('lockPinInput');
+  const v = inp ? inp.value.trim() : '';
+  if(getPinHash() && pinHash(v) === getPinHash()){
+    hideLockScreen();
+    toast('Welcome back!');
+  } else {
+    toast('Galat PIN');
+    if(inp){ inp.value = ''; inp.focus(); }
+  }
+}
+const lockUnlockBtn = document.getElementById('lockUnlockBtn');
+if(lockUnlockBtn) lockUnlockBtn.addEventListener('click', tryUnlock);
+const lockPinInputEl = document.getElementById('lockPinInput');
+if(lockPinInputEl) lockPinInputEl.addEventListener('keydown', e => { if(e.key === 'Enter') tryUnlock(); });
+const navPin = document.getElementById('navPin');
+if(navPin) navPin.addEventListener('click', () => {
+  closeSideNav();
+  const m = document.getElementById('pinModal');
+  if(m) m.hidden = false;
+  const inp = document.getElementById('pinInput');
+  if(inp){ inp.value = ''; setTimeout(() => inp.focus(), 60); }
+});
+function closePinModal(){ const m = document.getElementById('pinModal'); if(m) m.hidden = true; }
+const pinSaveBtn = document.getElementById('pinSaveBtn');
+if(pinSaveBtn) pinSaveBtn.addEventListener('click', () => {
+  const v = (document.getElementById('pinInput').value || '').trim();
+  if(!/^\d{4}$/.test(v)){ toast('Theek 4-digit PIN daalo'); return; }
+  setPinHash(pinHash(v));
+  closePinModal();
+  toast('PIN lag gaya — agle baar app khulne par mangega');
+});
+const pinClearBtn = document.getElementById('pinClearBtn');
+if(pinClearBtn) pinClearBtn.addEventListener('click', () => {
+  setPinHash(null);
+  closePinModal();
+  toast('PIN hat gaya');
+});
+const pinLockNowBtn = document.getElementById('pinLockNowBtn');
+if(pinLockNowBtn) pinLockNowBtn.addEventListener('click', () => {
+  if(!getPinHash()){ toast('Pehle PIN save karo'); return; }
+  closePinModal();
+  showLockScreen();
+});
+const pinBackdrop = document.querySelector('[data-close-pin]');
+if(pinBackdrop) pinBackdrop.addEventListener('click', closePinModal);
+if(getPinHash()) showLockScreen();
+
+/* Calendar — notes by edit date */
+let calCursor = new Date(); calCursor.setDate(1);
+let calSelected = new Date();
+function renderCalDayNotes(list){
+  const wrap = document.getElementById('calDayNotes');
+  if(!wrap) return;
+  wrap.innerHTML = '';
+  if(!list || !list.length){
+    const p = document.createElement('div');
+    p.className = 'ncm-note';
+    p.textContent = 'Is din koi note edit nahi hua.';
+    wrap.appendChild(p);
+    return;
+  }
+  const head = document.createElement('div');
+  head.className = 'ncm-head';
+  head.textContent = calSelected.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+  wrap.appendChild(head);
+  for(const n of list){
+    const b = document.createElement('button');
+    b.className = 'cal-note-btn';
+    b.textContent = n.name || 'Untitled note';
+    b.addEventListener('click', () => {
+      const m = document.getElementById('calendarModal');
+      if(m) m.hidden = true;
+      openNote(n.id);
+    });
+    wrap.appendChild(b);
+  }
+}
+function renderCalendar(){
+  const title = document.getElementById('calTitle');
+  const grid = document.getElementById('calGrid');
+  if(!grid || !title) return;
+  const y = calCursor.getFullYear(), mo = calCursor.getMonth();
+  title.textContent = calCursor.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+  grid.innerHTML = '';
+  const startDay = new Date(y, mo, 1).getDay();
+  const days = new Date(y, mo + 1, 0).getDate();
+  const byDay = new Map();
+  for(const n of library.notes){
+    if(n.deleted) continue;
+    const d = new Date(n.updatedAt || n.createdAt || 0);
+    if(d.getFullYear() === y && d.getMonth() === mo){
+      const arr = byDay.get(d.getDate()) || [];
+      arr.push(n); byDay.set(d.getDate(), arr);
+    }
+  }
+  for(let i = 0; i < startDay; i++){
+    const e = document.createElement('div');
+    e.className = 'cal-day empty';
+    grid.appendChild(e);
+  }
+  const today = new Date();
+  for(let d = 1; d <= days; d++){
+    const b = document.createElement('button');
+    b.className = 'cal-day';
+    if(y === today.getFullYear() && mo === today.getMonth() && d === today.getDate()) b.classList.add('today');
+    if(calSelected && calSelected.getFullYear() === y && calSelected.getMonth() === mo && calSelected.getDate() === d) b.classList.add('selected');
+    const num = document.createElement('span');
+    num.textContent = d;
+    b.appendChild(num);
+    const list = byDay.get(d) || [];
+    if(list.length){
+      const dots = document.createElement('span');
+      dots.className = 'cal-dots';
+      for(let k = 0; k < Math.min(3, list.length); k++) dots.appendChild(document.createElement('i'));
+      b.appendChild(dots);
+    }
+    b.addEventListener('click', () => {
+      calSelected = new Date(y, mo, d);
+      renderCalendar();
+      renderCalDayNotes(list);
+    });
+    grid.appendChild(b);
+  }
+}
+function notesOnDate(dt){
+  return library.notes.filter(n => {
+    if(n.deleted) return false;
+    const d = new Date(n.updatedAt || n.createdAt || 0);
+    return d.getFullYear() === dt.getFullYear() && d.getMonth() === dt.getMonth() && d.getDate() === dt.getDate();
+  });
+}
+const navCalendar = document.getElementById('navCalendar');
+if(navCalendar) navCalendar.addEventListener('click', () => {
+  closeSideNav();
+  calCursor = new Date(); calCursor.setDate(1);
+  calSelected = new Date();
+  renderCalendar();
+  renderCalDayNotes(notesOnDate(calSelected));
+  const m = document.getElementById('calendarModal');
+  if(m) m.hidden = false;
+});
+const calPrevBtn = document.getElementById('calPrevBtn');
+if(calPrevBtn) calPrevBtn.addEventListener('click', () => { calCursor.setMonth(calCursor.getMonth() - 1); renderCalendar(); });
+const calNextBtn = document.getElementById('calNextBtn');
+if(calNextBtn) calNextBtn.addEventListener('click', () => { calCursor.setMonth(calCursor.getMonth() + 1); renderCalendar(); });
+const calTodayBtn = document.getElementById('calTodayBtn');
+if(calTodayBtn) calTodayBtn.addEventListener('click', () => {
+  calCursor = new Date(); calCursor.setDate(1);
+  calSelected = new Date();
+  renderCalendar();
+  renderCalDayNotes(notesOnDate(calSelected));
+});
+function closeCalendarModal(){ const m = document.getElementById('calendarModal'); if(m) m.hidden = true; }
+const calCloseBtn = document.getElementById('calCloseBtn');
+if(calCloseBtn) calCloseBtn.addEventListener('click', closeCalendarModal);
+const calBackdrop = document.querySelector('[data-close-calendar]');
+if(calBackdrop) calBackdrop.addEventListener('click', closeCalendarModal);
+
 function renderFolders(){
   const list = $('#folderList'); if(!list) return;
   list.innerHTML = '';
-  const mk = (label, active, count, onclick) => {
+  const mk = (label, active, count, onclick, sub) => {
     const b = document.createElement('button');
-    b.className = 'folder-item' + (active ? ' active' : '');
+    b.className = 'folder-item' + (active ? ' active' : '') + (sub ? ' sub' : '');
     b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
     const s = document.createElement('span'); s.textContent = label; b.appendChild(s);
     const c = document.createElement('span'); c.className = 'f-count'; c.textContent = count; b.appendChild(c);
     b.addEventListener('click', onclick);
     list.appendChild(b);
   };
-  mk('All notes', !homeFolder, library.notes.filter(n => !n.deleted).length, ()=>{ homeFolder = null; setHomeScreen('notes'); renderFolders(); renderNotes(); });
+  const liveCount = pred => library.notes.filter(n => !n.deleted && !n.archived && pred(n)).length;
+  const countFor = fid => {
+    const ids = new Set([fid]);
+    library.folders.filter(x => x.parent === fid).forEach(x => ids.add(x.id));
+    return liveCount(n => ids.has(n.folder));
+  };
+  const pick = f => () => { homeFolder = homeFolder === f.id ? null : f.id; setHomeScreen('notes'); renderFolders(); renderNotes(); };
+  mk('All notes', !homeFolder, liveCount(() => true), ()=>{ homeFolder = null; setHomeScreen('notes'); renderFolders(); renderNotes(); });
   for(const f of library.folders){
-    mk(f.name, homeFolder === f.id, library.notes.filter(n => !n.deleted && n.folder === f.id).length,
-      ()=>{ homeFolder = homeFolder === f.id ? null : f.id; setHomeScreen('notes'); renderFolders(); renderNotes(); });
+    if(f.parent) continue;
+    mk(f.name, homeFolder === f.id, countFor(f.id), pick(f));
+    for(const sub of library.folders.filter(x => x.parent === f.id))
+      mk(sub.name, homeFolder === sub.id, countFor(sub.id), pick(sub), true);
+  }
+  for(const f of library.folders){
+    if(f.parent && !library.folders.some(x => x.id === f.parent))
+      mk(f.name, homeFolder === f.id, countFor(f.id), pick(f), true);
   }
 }
 
@@ -3547,7 +4357,9 @@ function openNote(id){
   if(editingEl) closeTextEditor(false);
   state = note;
   library.activeId = id;
+  snapshotNoteIfChanged(note);
   persistLibrary();
+  refreshNoteStats();
   enterEditor();
 }
 function exitToHome(){
@@ -3700,13 +4512,24 @@ function templatePageObjects(kind){
     });
     objs.push(tplLineObj(80, y0 + bandH * 7, 1160, y0 + bandH * 7));
   }
+  if(['meeting', 'journal', 'todo', 'study', 'budget'].includes(kind)){
+    const texts = {
+      meeting: '# Meeting Notes\n\nDate: \n\n## Agenda\n- \n- \n\n## Notes\n\n\n## Decisions\n- [ ] \n\n## Action Items\n- [ ] ',
+      journal: '# Aaj ka Din\n\n## Mood\n\n## Aaj kya hua\n\n\n## Kal ke liye\n- [ ] ',
+      todo: '# To-Do List\n\n## Aaj\n- [ ] \n- [ ] \n- [ ] \n\n## Baad me\n- [ ] \n\n## Ho gaya\n- [x] ',
+      study: '# Study Notes\n\n## Topic: \n\n### Important Points\n- \n\n## Formulae / Yaad rakhna\n\n\n## Doubts\n- [ ] ',
+      budget: '# Budget Tracker\n\n## Income\n- Salary: \n\n## Kharcha\n- [ ] Rent: \n- [ ] Khana: \n- [ ] Travel: \n\n## Total bacha: '
+    };
+    objs.push({ type: 'text', id: uid(), x: 80, y: 150, text: texts[kind], fontSize: 36, color: navy, fontFamily: 'Inter, sans-serif', w: 900, h: 200 });
+  }
   return objs;
 }
 function createTemplateNote(kind){
-  const names = { cornell: 'Cornell Notes', timetable: 'Weekly Timetable', planner: 'Weekly Planner' };
+  const names = { cornell: 'Cornell Notes', timetable: 'Weekly Timetable', planner: 'Weekly Planner', meeting: 'Meeting Notes', journal: 'Daily Journal', todo: 'To-Do List', study: 'Study Notes', budget: 'Budget Tracker' };
+  const papers = { journal: 'diary', todo: 'lined', study: 'lined', meeting: 'lined', budget: 'grid' };
   const note = blankNote('handwritten', {
     name: names[kind] || 'Template',
-    pages: [{ id: uid(), name: 'Page 1', paper: 'blank', objects: templatePageObjects(kind) }]
+    pages: [{ id: uid(), name: 'Page 1', paper: papers[kind] || 'blank', objects: templatePageObjects(kind) }]
   });
   createAndOpen(note);
   toast('Template ready — likhna shuru karo!');
@@ -4142,6 +4965,21 @@ function openFolderModal(ctx){
   if(submitEl) submitEl.textContent = isSyllabus ? 'Create syllabus' : 'Create folder';
   inputEl.placeholder = isSyllabus ? 'e.g. Physics, Maths, History' : 'e.g. Work, Study, Ideas';
   inputEl.value = '';
+  const parentRow = document.getElementById('folderParentRow');
+  const parentSel = document.getElementById('folderParent');
+  if(parentRow && parentSel){
+    parentRow.hidden = isSyllabus;
+    parentSel.innerHTML = '';
+    const none = document.createElement('option');
+    none.value = ''; none.textContent = 'Koi parent nahi (top-level)';
+    parentSel.appendChild(none);
+    for(const f of library.folders){
+      if(f.parent) continue;
+      const op = document.createElement('option');
+      op.value = f.id; op.textContent = f.name;
+      parentSel.appendChild(op);
+    }
+  }
   folderModal.hidden = false;
   setTimeout(()=> inputEl.focus(), 60);
 }
@@ -4161,7 +4999,7 @@ function submitFolder(){
     toast(`Syllabus “${name}” ban gaya — ab chapters add karo`);
     return;
   }
-  const folder = { id: uid(), name };
+  const folder = { id: uid(), name, parent: (document.getElementById('folderParent') && document.getElementById('folderParent').value) || null };
   library.folders.push(folder);
   persistLibrary();
   closeFolderModal();
@@ -4816,7 +5654,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.1.17';
+const APP_VERSION = '2.2.0';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';

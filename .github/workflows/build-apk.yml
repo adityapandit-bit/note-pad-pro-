@@ -1,10 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it + update.json to the v2.1.17
+# Java + the Android SDK) and attaches it + update.json to the v2.2.0
 # GitHub Release. Installed apps poll update.json (via releases/latest)
 # and self-update from the popup:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.1.17
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.2.0
 
 on:
   push:
@@ -81,20 +81,23 @@ jobs:
           python3 scripts/make-update-json.py NotePad-Pro.apk update.json
           cat update.json
 
-      - name: Attach APK to the v2.1.17 release
+      - name: Attach APK to the v2.2.0 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.17
+          tag_name: v2.2.0
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.17 — smoothness overhaul, paper/thumb caches, no full redraws while writing
+          name: NotePad Pro v2.2.0 — Markdown + checklist, pin, tags, archive, Kanban board, sub-folders, Pomodoro, calendar, PIN lock, TXT/HTML export, TTS, version history
           body: |
-            NotePad Pro v2.1.17 (debug-signed APK for sideload installation)
+            NotePad Pro v2.2.0 (debug-signed APK for sideload installation)
 
             New in this release:
-            - Smoother writing: finishing a pen stroke no longer replays the whole page — only the final curve tail is drawn, so lifting the stylus never hitches on busy pages
-            - Faster shapes: dragging a rectangle/ellipse/line now previews from a one-time ink snapshot instead of redrawing every object on every pointer move
-            - Paper textures (Cork, Parchment, Starry Night...) are generated once and cached; note & page thumbnails are cached too — Home and the page strip reopen instantly without regenerating every texture
-            - Smaller, cheaper background orbs on phones; stylus HUD updates batched per frame
+            - Markdown in typed text: **bold**, *italic*, __underline__, `code`, headings, bullets and - [ ] checklists (tap a checklist box to tick it) — plus [[Note Name]] links: tap one and that note opens
+            - Editor formatting toolbar (B / I / U / H / bullet / checklist / link) with spelling check
+            - 5 new templates: Meeting, Journal, To-Do List, Study Notes and Budget
+            - Organization: pin notes to the top, #tags with sidebar filtering, an Archive tab, a Kanban board (To Do / Doing / Done) and sub-folders (folders inside folders)
+            - Note menu now has TXT + HTML export, Text-to-Speech (listen to your note) and Version History (a safe copy is kept every time you open a note — restore anytime)
+            - Word count + reading time in the sidebar, and a Quick Note floating button on Home for one-tap capture
+            - Pomodoro focus timer (15/25/45/60 min), a Calendar of edit days, and an offline local PIN lock
 
 
             Updating: just tap "Update now" in the app's update popup — no manual download needed.
