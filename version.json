@@ -1,5 +1,5 @@
 {
-  "latest": "2.2.0",
+  "latest": "2.3.0",
   "force": false,
   "releases": {
     "2.0.0": {
@@ -147,6 +147,14 @@
         "Note ke 3-dots menu se TXT/HTML export, Text-to-Speech (note suno), aur Version History — har baar note khulne par purani copy safe, kabhi bhi restore karo",
         "Sidebar me word count + padhne ka time; Home par Quick Note floating button — ek tap me nayi note",
         "Pomodoro focus timer (15 / 25 / 45 / 60 min), Calendar view (notes kis din edit hue), aur local PIN lock — sab kuch offline, device par hi safe"
+      ]
+    },
+    "2.3.0": {
+      "notes": [
+        "Real-time collaboration: note kholo, upar log icon se room banao aur 8-akshar ka code doston ko bhejo — jo join karega usko wahi note khul jayegi; har stroke, text, delete aur undo sabko live dikhega",
+        "Live pen preview: dost ki kalam tumhari screen par waise hi chalti dikhegi jaise woh likh raha hai, saath me uska naam wala rang-biranga cursor",
+        "Presence: sheet me dikhega kaun online hai, kis page par hai aur host kaun hai — sab tumhare apne Supabase project (Mumbai region) par chalta hai, bina alag server ke",
+        "Page jodo/hatao aur note ka naam badlo — sab sync hota hai. Session band karte hi app pehle jaisa poori tarah offline"
       ]
     }
   }

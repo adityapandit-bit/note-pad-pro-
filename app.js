@@ -1340,6 +1340,7 @@ function redrawInk(){
   inkCtx.setTransform(RENDER, 0, 0, RENDER, 0, 0);
   inkCtx.clearRect(0, 0, PAGE_W, PAGE_H);
   drawObjects(inkCtx, curPage());
+  collabDrawRemoteLive();
 }
 
 /* ---------------- History ---------------- */
@@ -1351,6 +1352,7 @@ function pushHistory(action){
   if(undoStack.length > 1000) undoStack.shift();
   redoStack = [];
   syncHistoryButtons();
+  collabSyncAction(action, true);
 }
 function syncHistoryButtons(){
   $('#undoBtn').disabled = !undoStack.length;
@@ -1394,11 +1396,13 @@ function restoreObjectsInto(pg, copies){
 function undo(){
   const a = undoStack.pop(); if(!a) return;
   applyAction(a, false); redoStack.push(a);
+  collabSyncAction(a, false);
   afterHistoryChange();
 }
 function redo(){
   const a = redoStack.pop(); if(!a) return;
   applyAction(a, true); undoStack.push(a);
+  collabSyncAction(a, true);
   afterHistoryChange();
 }
 function afterHistoryChange(){
@@ -1877,6 +1881,7 @@ inkCanvas.addEventListener('pointermove', e => {
   if(e.pointerType === 'pen'){ lastStylusAt = Date.now(); updateHud(e); }
   if(pointers.has(e.pointerId)) pointers.set(e.pointerId, { x:e.clientX, y:e.clientY, type:e.pointerType });
   moveCursorRing(e);
+  collabCursorSend(e);
 
   if(pinch && pointers.size >= 2){
     const [a, b] = [...pointers.values()];
@@ -1929,6 +1934,7 @@ inkCanvas.addEventListener('pointermove', e => {
         drawLiveSegment(last, pt);
       }
     }
+    collabLiveStroke();
     return;
   }
 
@@ -2278,6 +2284,7 @@ function switchPage(idx){
   pageStack.classList.add('page-in');
   setTimeout(()=> pageStack.classList.remove('page-in'), 260);
   state.current = idx;
+  collabTrackPage();
   undoStack = []; redoStack = []; syncHistoryButtons();
   redrawPaper(); redrawInk(); renderPageList();
   scheduleSave();
@@ -2287,6 +2294,7 @@ function addPage(afterIdx){
   const page = { id:uid(), name:`Page ${state.pages.length + 1}`, paper: src ? src.paper : 'lined', objects: [] };
   state.pages.splice((afterIdx ?? state.current) + 1, 0, page);
   switchPage((afterIdx ?? state.current) + 1);
+  collabSyncStructure();
   toast('New page added');
 }
 function duplicatePage(idx){
@@ -2295,12 +2303,14 @@ function duplicatePage(idx){
   cp.objects.forEach(o => o.id = uid());
   state.pages.splice(idx + 1, 0, cp);
   switchPage(idx + 1);
+  collabSyncStructure(); collabSyncPage(curPage().id);
   toast('Page duplicated');
 }
 function deletePage(idx){
   state.pages.splice(idx, 1);
   if(state.current >= state.pages.length) state.current = state.pages.length - 1;
   switchPage(state.current);
+  collabSyncStructure();
   toast('Page deleted');
 }
 
@@ -3970,6 +3980,7 @@ function openVersionModal(note){
       note.current = Math.min(v.current || 0, Math.max(0, note.pages.length - 1));
       if(v.name) note.name = v.name;
       note.updatedAt = Date.now();
+      if(state && note === state) collabSyncAllPages();
       persistLibrary();
       closeVersionModal();
       renderNotes(); renderFolders();
@@ -4278,6 +4289,570 @@ if(calCloseBtn) calCloseBtn.addEventListener('click', closeCalendarModal);
 const calBackdrop = document.querySelector('[data-close-calendar]');
 if(calBackdrop) calBackdrop.addEventListener('click', closeCalendarModal);
 
+/* ---------------- Real-time collaboration (v2.3.0) ----------------
+   Supabase Realtime broadcast + presence. Room = channel `collab-<CODE>`.
+   Host (room banane wala) apna note bhejta hai jab koi state maangta hai;
+   baaki sab usi note ko apni library me khol kar live sync karte hain.
+   Sync model: har commit (stroke/text/delete/undo...) turant broadcast,
+   badi cheezein (poori note state / poora page) chunked JSON me bheji
+   jaati hain. Live pen preview aur cursor bhi ephemeral stream hote hain.
+   LocalStorage hamesha source of truth — offline par app pehle jaisa. */
+const COLLAB_DEFAULT_URL = 'https://ycpaaekrspagpjdtjlir.supabase.co';
+const COLLAB_DEFAULT_KEY = 'sb_publishable_HwrNNu8gjoPhMV2qpePipg_xT5AqS8d';
+const COLLAB_COLORS = ['#ff5d8f', '#ffb020', '#2ee6a8', '#4da3ff', '#b388ff', '#ff7a59', '#59d6ff', '#ffd166'];
+function collabLoadCfg(){
+  let c = {};
+  try{ c = JSON.parse(localStorage.getItem('np_collab_cfg') || '{}'); }catch(e){}
+  if(!c.myId) c.myId = uid();
+  if(!c.color) c.color = COLLAB_COLORS[[...c.myId].reduce((a, ch) => a + ch.charCodeAt(0), 0) % COLLAB_COLORS.length];
+  if(!c.url) c.url = COLLAB_DEFAULT_URL;
+  if(!c.key) c.key = COLLAB_DEFAULT_KEY;
+  return c;
+}
+let collabCfg = collabLoadCfg();
+function collabSaveCfg(){ try{ localStorage.setItem('np_collab_cfg', JSON.stringify(collabCfg)); }catch(e){} }
+let collab = null;
+const remoteLiveStrokes = new Map();
+const collabChunkBuf = new Map();
+const collabMoveSentAt = new Map();
+const remoteCursorEls = new Map();
+let collabCursorLayer = null;
+let collabCursorAt = 0;
+let collabLiveRaf = 0;
+
+function collabReady(){ return !!(collab && collab.ready && collab.channel); }
+function collabClone(x){ return JSON.parse(JSON.stringify(x)); }
+function collabSend(event, payload){
+  if(!collabReady()) return;
+  try{
+    const p = collab.channel.send({ type: 'broadcast', event, payload }, { timeout: 4000 });
+    if(p && p.catch) p.catch(() => {});
+  }catch(e){}
+}
+const COLLAB_CHUNK = 60000;
+function collabSendChunked(event, payload){
+  let str;
+  try{ str = JSON.stringify(payload); }catch(e){ return; }
+  if(str.length <= COLLAB_CHUNK){ collabSend(event, { whole: payload }); return; }
+  const mid = uid(), parts = Math.ceil(str.length / COLLAB_CHUNK);
+  for(let i = 0; i < parts; i++) collabSend(event, { mid, i, n: parts, data: str.slice(i * COLLAB_CHUNK, (i + 1) * COLLAB_CHUNK) });
+}
+function collabOnChunkEvent(p, handler){
+  if(!p) return;
+  if(p.whole){ handler(p.whole); return; }
+  if(!p.mid || typeof p.i !== 'number' || typeof p.data !== 'string') return;
+  let buf = collabChunkBuf.get(p.mid);
+  if(!buf){
+    buf = { parts: new Array(p.n || 0), got: 0 };
+    collabChunkBuf.set(p.mid, buf);
+    setTimeout(() => collabChunkBuf.delete(p.mid), 60000);
+  }
+  if(p.i < buf.parts.length && buf.parts[p.i] === undefined){ buf.parts[p.i] = p.data; buf.got++; }
+  if(buf.got >= buf.parts.length && buf.parts.length){
+    collabChunkBuf.delete(p.mid);
+    let obj = null;
+    try{ obj = JSON.parse(buf.parts.join('')); }catch(e){}
+    if(obj) handler(obj);
+  }
+}
+function collabGenCode(){
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = '';
+  for(let i = 0; i < 8; i++) s += A[Math.floor(Math.random() * A.length)];
+  return s;
+}
+function collabReadCfgFromUI(){
+  const nameEl = $('#collabName'), urlEl = $('#collabUrl'), keyEl = $('#collabKey');
+  if(nameEl) collabCfg.name = nameEl.value.trim();
+  if(urlEl && urlEl.value.trim()) collabCfg.url = urlEl.value.trim();
+  if(keyEl && keyEl.value.trim()) collabCfg.key = keyEl.value.trim();
+  if(collab && collabCfg.name) collab.name = collabCfg.name;
+  collabSaveCfg();
+}
+function collabFillCfgUI(){
+  const nameEl = $('#collabName'), urlEl = $('#collabUrl'), keyEl = $('#collabKey');
+  if(nameEl) nameEl.value = collabCfg.name || '';
+  if(urlEl) urlEl.value = collabCfg.url || '';
+  if(keyEl) keyEl.value = collabCfg.key || '';
+}
+function collabMembers(){
+  if(!collab || !collab.channel) return [];
+  let ps = {};
+  try{ ps = collab.channel.presenceState() || {}; }catch(e){}
+  return Object.keys(ps).map(key => {
+    const s = (ps[key] && ps[key][0]) || {};
+    return { key, name: s.name || 'Guest', color: s.color || '#888888', host: !!s.host, page: s.page || 0, since: s.since || 0 };
+  }).sort((a, b) => ((b.host ? 1 : 0) - (a.host ? 1 : 0)) || (a.since - b.since));
+}
+async function collabTrackPage(){
+  if(!collabReady() || !state) return;
+  try{ await collab.channel.track({ name: collab.name, color: collab.color, host: collab.host, page: state.current + 1, since: collab.since }); }catch(e){}
+  collabRefreshMembersUI(); collabUpdateBtn();
+}
+
+/* ---- note state transfer (join flow) ---- */
+function collabSendState(toId){
+  if(!collab || !state) return;
+  collabSendChunked('state-send', {
+    to: toId || null, from: collabCfg.myId,
+    note: {
+      id: state.id, name: state.name || 'Shared note',
+      settings: collabClone(state.settings || {}),
+      pages: state.pages.map(p => ({ id: p.id, name: p.name || '', paper: p.paper, objects: collabClone(p.objects || []) }))
+    }
+  });
+}
+function collabOnStateRequest(p){
+  if(!collab || !p || p.from === collabCfg.myId || !state || state.id !== collab.noteId) return;
+  if(collab.host){ collabSendState(p.from); return; }
+  /* host na ho (host chala gaya ho) toh sabse purana member bhejega */
+  setTimeout(() => {
+    if(!collab || collab.host || !state || state.id !== collab.noteId) return;
+    const members = collabMembers();
+    if(members.some(m => m.host)) return;
+    const earliest = members.slice().sort((a, b) => (a.since || 0) - (b.since || 0))[0];
+    if(earliest && earliest.key === collabCfg.myId) collabSendState(p.from);
+  }, 600 + Math.random() * 600);
+}
+function collabAdoptState(snap){
+  if(!collab || !snap || !snap.id) return;
+  let note = library.notes.find(n => n.id === snap.id && !n.deleted);
+  if(!note){
+    note = blankNote('handwritten', {
+      name: snap.name || 'Shared note',
+      pages: (snap.pages && snap.pages.length) ? collabClone(snap.pages) : undefined,
+      settings: snap.settings || {}
+    });
+    note.id = snap.id;
+    note.shared = true;
+    library.notes.unshift(note);
+  } else {
+    if(snap.name) note.name = snap.name;
+    note.shared = true;
+    if(snap.pages && snap.pages.length) note.pages = collabClone(snap.pages);
+  }
+  note.current = Math.min(note.current || 0, Math.max(0, note.pages.length - 1));
+  collab.noteId = note.id;
+  collab.gotState = true;
+  if(collab.giveUpTimer){ clearTimeout(collab.giveUpTimer); collab.giveUpTimer = null; }
+  persistLibrary();
+  if(!state || state.id !== note.id) openNote(note.id);
+  else { redrawPaper(); redrawInk(); renderPageList(); }
+  toast('Saath wali note khul gayi: ' + note.name);
+  collabRefreshUI();
+}
+
+/* ---- outbound sync (har commit yahan se guzarta hai) ---- */
+function collabSyncAction(a, forward){
+  if(!collabReady() || !a || !state || collab.applying) return;
+  if(state.id !== collab.noteId) return;
+  const base = { noteId: collab.noteId, pageId: a.pageId };
+  if(a.kind === 'add'){
+    collabMoveSentAt.delete(a.obj && a.obj.id);
+    collabSendChunked('obj-add', { ...base, obj: a.obj, index: a.index, add: forward });
+  } else if(a.kind === 'addMany'){
+    (a.items || []).forEach(it => collabMoveSentAt.delete(it.obj && it.obj.id));
+    collabSendChunked('obj-add-many', { ...base, items: a.items, add: forward });
+  } else if(a.kind === 'remove'){
+    collabSendChunked('obj-del', { ...base, ids: (a.items || []).map(it => it.obj && it.obj.id), items: a.items, add: forward });
+  } else if(a.kind === 'text-edit'){
+    collabSendChunked('obj-upsert', { ...base, obj: a.obj });
+  } else {
+    collabSyncPage(a.pageId);
+  }
+}
+function collabSyncPage(pageId){
+  if(!collabReady() || !state || collab.applying || !pageId) return;
+  const c = collab;
+  clearTimeout(c.pageTimers[pageId]);
+  c.pageTimers[pageId] = setTimeout(() => {
+    if(!collab || collab !== c || collab.applying || !state) return;
+    const pg = state.pages.find(x => x.id === pageId); if(!pg) return;
+    collabSendChunked('page-objects', { noteId: collab.noteId, pageId, paper: pg.paper, objects: pg.objects });
+  }, 200);
+}
+function collabSyncStructure(){
+  if(!collabReady() || !state || collab.applying) return;
+  collabSend('structure', {
+    noteId: collab.noteId, name: state.name || '',
+    pages: state.pages.map(p => ({ id: p.id, name: p.name || '', paper: p.paper }))
+  });
+}
+function collabSyncAllPages(){
+  if(!collabReady() || !state) return;
+  collabSyncStructure();
+  state.pages.forEach(p => collabSyncPage(p.id));
+}
+function collabLiveStroke(){
+  if(!collabReady() || !activeStroke || !PEN_TOOLS.includes(activeStroke.tool) || !state) return;
+  const now = Date.now();
+  const st = collabMoveSentAt.get(activeStroke.id) || { at: 0, sent: 0 };
+  if(now - st.at < 70) return;
+  const pts = activeStroke.points;
+  if(pts.length - st.sent < 1) return;
+  const slice = pts.slice(st.sent);
+  st.sent = pts.length; st.at = now;
+  collabMoveSentAt.set(activeStroke.id, st);
+  collabSend('stroke-live', {
+    noteId: collab.noteId, pageId: curPage().id, id: activeStroke.id,
+    tool: activeStroke.tool, color: activeStroke.color, size: activeStroke.size,
+    smooth: activeStroke.smooth, points: slice
+  });
+}
+function collabCursorSend(e){
+  if(!collabReady() || !state) return;
+  const now = Date.now();
+  if(now - collabCursorAt < 120) return;
+  collabCursorAt = now;
+  const pos = screenToPage(e.clientX, e.clientY);
+  if(pos.x < 0 || pos.y < 0 || pos.x > PAGE_W || pos.y > PAGE_H) return;
+  collabSend('cursor', {
+    noteId: collab.noteId, from: collabCfg.myId, pageId: curPage().id,
+    x: Math.round(pos.x), y: Math.round(pos.y), name: collab.name, color: collab.color
+  });
+}
+
+/* ---- inbound sync ---- */
+function collabPageById(pageId){ return state ? state.pages.find(p => p.id === pageId) : null; }
+function collabBeginApply(){ if(collab) collab.applying = true; }
+function collabEndApply(pageId){
+  if(collab) collab.applying = false;
+  if(state && pageId && curPage() && curPage().id === pageId) redrawInk();
+  renderPageListSoon();
+  scheduleSave();
+}
+function collabOnObjAdd(p){
+  if(!collab || !state || p.noteId !== collab.noteId) return;
+  const pg = collabPageById(p.pageId); if(!pg) return;
+  collabBeginApply();
+  const obj = collabClone(p.obj);
+  const ex = pg.objects.findIndex(o => o.id === obj.id);
+  if(p.add){
+    if(ex === -1) pg.objects.splice(Math.min(typeof p.index === 'number' ? p.index : pg.objects.length, pg.objects.length), 0, obj);
+    else pg.objects[ex] = obj;
+    remoteLiveStrokes.delete(obj.id);
+  } else if(ex > -1) pg.objects.splice(ex, 1);
+  collabEndApply(pg.id);
+}
+function collabOnObjAddMany(p){
+  if(!collab || !state || p.noteId !== collab.noteId) return;
+  const pg = collabPageById(p.pageId); if(!pg) return;
+  collabBeginApply();
+  const items = (p.items || []).slice().sort((x, y) => x.index - y.index);
+  if(p.add){
+    items.forEach(it => {
+      const obj = collabClone(it.obj);
+      const ex = pg.objects.findIndex(o => o.id === obj.id);
+      if(ex === -1) pg.objects.splice(Math.min(it.index, pg.objects.length), 0, obj); else pg.objects[ex] = obj;
+      remoteLiveStrokes.delete(obj.id);
+    });
+  } else {
+    const ids = new Set(items.map(it => it.obj && it.obj.id));
+    pg.objects = pg.objects.filter(o => !ids.has(o.id));
+  }
+  collabEndApply(pg.id);
+}
+function collabOnObjDel(p){
+  if(!collab || !state || p.noteId !== collab.noteId) return;
+  const pg = collabPageById(p.pageId); if(!pg) return;
+  collabBeginApply();
+  if(p.add){
+    const ids = new Set(p.ids || (p.items || []).map(it => it.obj && it.obj.id));
+    pg.objects = pg.objects.filter(o => !ids.has(o.id));
+  } else {
+    const items = (p.items || []).slice().sort((x, y) => x.index - y.index);
+    items.forEach(it => {
+      const obj = collabClone(it.obj);
+      if(!pg.objects.find(o => o.id === obj.id)) pg.objects.splice(Math.min(it.index, pg.objects.length), 0, obj);
+    });
+  }
+  collabEndApply(pg.id);
+}
+function collabOnObjUpsert(p){
+  if(!collab || !state || p.noteId !== collab.noteId) return;
+  const pg = collabPageById(p.pageId); if(!pg) return;
+  collabBeginApply();
+  const obj = collabClone(p.obj);
+  const ex = pg.objects.findIndex(o => o.id === obj.id);
+  if(ex === -1) pg.objects.push(obj); else pg.objects[ex] = obj;
+  if(obj.type === 'text') measureText(obj);
+  collabEndApply(pg.id);
+}
+function collabOnPageObjects(p){
+  if(!collab || !state || p.noteId !== collab.noteId) return;
+  const pg = collabPageById(p.pageId); if(!pg) return;
+  collabBeginApply();
+  pg.objects = collabClone(p.objects || []);
+  if(p.paper) pg.paper = p.paper;
+  for(const [id, l] of remoteLiveStrokes){ if(l.pageId === pg.id) remoteLiveStrokes.delete(id); }
+  collabEndApply(pg.id);
+}
+function collabOnStructure(p){
+  if(!collab || !state || p.noteId !== collab.noteId) return;
+  collabBeginApply();
+  if(p.name && p.name !== state.name){
+    state.name = p.name;
+    const t = $('#notebookTitle');
+    if(t && document.activeElement !== t) t.value = p.name;
+    document.title = p.name + ' — NotePad Pro';
+  }
+  const incoming = p.pages || [];
+  if(incoming.length){
+    incoming.forEach((meta, i) => {
+      if(!state.pages.find(x => x.id === meta.id)){
+        state.pages.splice(Math.min(i, state.pages.length), 0, { id: meta.id, name: meta.name || ('Page ' + (i + 1)), paper: meta.paper || 'lined', objects: [] });
+      }
+    });
+    const keep = new Set(incoming.map(x => x.id));
+    state.pages = state.pages.filter(x => keep.has(x.id));
+    if(state.current >= state.pages.length) state.current = Math.max(0, state.pages.length - 1);
+    incoming.forEach(meta => { const pg = collabPageById(meta.id); if(pg && meta.paper) pg.paper = meta.paper; });
+  }
+  collabEndApply(curPage() ? curPage().id : null);
+  renderPageListSoon();
+}
+function collabOnLive(p){
+  if(!collab || !state || p.noteId !== collab.noteId || !p.id) return;
+  let l = remoteLiveStrokes.get(p.id);
+  if(!l){
+    l = { pageId: p.pageId, obj: { type: 'stroke', id: p.id, tool: p.tool, color: p.color, size: p.size, smooth: p.smooth !== false, points: [] } };
+    remoteLiveStrokes.set(p.id, l);
+  }
+  if(Array.isArray(p.points) && p.points.length) l.obj.points = l.obj.points.concat(p.points);
+  if(curPage() && l.pageId === curPage().id && !collabLiveRaf){
+    collabLiveRaf = requestAnimationFrame(() => { collabLiveRaf = 0; if(state) redrawInk(); });
+  }
+}
+function collabDrawRemoteLive(){
+  if(!remoteLiveStrokes.size || !state || !curPage()) return;
+  const pid = curPage().id;
+  for(const l of remoteLiveStrokes.values()){
+    if(l.pageId !== pid) continue;
+    try{ drawStroke(inkCtx, l.obj); }catch(e){}
+  }
+}
+function collabEnsureCursorLayer(){
+  if(collabCursorLayer) return collabCursorLayer;
+  collabCursorLayer = document.createElement('div');
+  collabCursorLayer.id = 'remoteCursors';
+  pageStack.appendChild(collabCursorLayer);
+  return collabCursorLayer;
+}
+function collabOnCursor(p){
+  if(!collab || !state || p.noteId !== collab.noteId || !p.from) return;
+  const layer = collabEnsureCursorLayer();
+  let rec = remoteCursorEls.get(p.from);
+  if(!rec){
+    const el = document.createElement('div');
+    el.className = 'remote-cursor';
+    el.innerHTML = '<div class="rc-dot"></div><div class="rc-name"></div>';
+    layer.appendChild(el);
+    rec = { el, dotEl: el.querySelector('.rc-dot'), nameEl: el.querySelector('.rc-name'), pageId: p.pageId, at: Date.now() };
+    remoteCursorEls.set(p.from, rec);
+  }
+  rec.pageId = p.pageId; rec.at = Date.now();
+  rec.el.style.transform = 'translate(' + p.x + 'px, ' + p.y + 'px)';
+  rec.el.style.opacity = (curPage() && p.pageId === curPage().id) ? '1' : '0';
+  rec.nameEl.textContent = p.name || '';
+  rec.nameEl.style.background = p.color || '#888888';
+  rec.dotEl.style.background = p.color || '#888888';
+}
+function collabCursorSweep(){
+  const now = Date.now();
+  for(const rec of remoteCursorEls.values()){
+    const fresh = now - rec.at < 3000;
+    rec.el.style.opacity = (fresh && state && curPage() && rec.pageId === curPage().id) ? '1' : '0';
+  }
+}
+
+/* ---- session ---- */
+function collabStart(code, host){
+  code = (code || '').trim().toUpperCase();
+  if(!state){ toast('Pehle koi note kholo, phir collab karo'); return; }
+  if(!code){ toast('Pehle room code daalo ya naya room banao'); return; }
+  if(typeof SupabaseRealtime === 'undefined' || !SupabaseRealtime.RealtimeClient){
+    toast('Collab engine load nahi hua — internet se app ek baar kholo'); return;
+  }
+  collabReadCfgFromUI();
+  if(!collabCfg.url || !collabCfg.key){ toast('Supabase URL/key settings me daalo'); return; }
+  collabStop();
+  let client, channel;
+  try{
+    client = new SupabaseRealtime.RealtimeClient(collabCfg.url.replace(/\/+$/, ''), { params: { apikey: collabCfg.key } });
+    channel = client.channel('collab-' + code, {
+      config: { broadcast: { self: false, ack: false }, presence: { key: collabCfg.myId } }
+    });
+  }catch(e){
+    toast('Collab shuru nahi ho paya — settings check karo');
+    return;
+  }
+  collab = {
+    client, channel, code, host: !!host, ready: false, applying: false, gotState: !!host,
+    noteId: state.id, name: collabCfg.name || 'Guest', color: collabCfg.color,
+    since: Date.now(), pageTimers: {}, retryTimer: null, giveUpTimer: null, connectTimer: null, errToastAt: 0
+  };
+  channel.on('broadcast', { event: 'state-request' }, ({ payload }) => collabOnStateRequest(payload));
+  channel.on('broadcast', { event: 'state-send' }, ({ payload }) => collabOnChunkEvent(payload, p => {
+    if(p && (!p.to || p.to === collabCfg.myId)) collabAdoptState(p.note);
+  }));
+  channel.on('broadcast', { event: 'page-objects' }, ({ payload }) => collabOnChunkEvent(payload, collabOnPageObjects));
+  channel.on('broadcast', { event: 'obj-add' }, ({ payload }) => collabOnChunkEvent(payload, collabOnObjAdd));
+  channel.on('broadcast', { event: 'obj-add-many' }, ({ payload }) => collabOnChunkEvent(payload, collabOnObjAddMany));
+  channel.on('broadcast', { event: 'obj-del' }, ({ payload }) => collabOnChunkEvent(payload, collabOnObjDel));
+  channel.on('broadcast', { event: 'obj-upsert' }, ({ payload }) => collabOnChunkEvent(payload, collabOnObjUpsert));
+  channel.on('broadcast', { event: 'structure' }, ({ payload }) => collabOnStructure(payload));
+  channel.on('broadcast', { event: 'stroke-live' }, ({ payload }) => collabOnLive(payload));
+  channel.on('broadcast', { event: 'cursor' }, ({ payload }) => collabOnCursor(payload));
+  channel.on('presence', { event: 'sync' }, () => { collabRefreshMembersUI(); collabUpdateBtn(); });
+  collab.connectTimer = setTimeout(() => {
+    if(collab && !collab.ready){ toast('Room se connect nahi hua — internet check karo'); collabStop(); }
+  }, 12000);
+  channel.subscribe(status => {
+    if(!collab) return;
+    if(status === 'SUBSCRIBED'){
+      collab.ready = true;
+      if(collab.connectTimer){ clearTimeout(collab.connectTimer); collab.connectTimer = null; }
+      const b = $('#collabBtn'); if(b) b.classList.add('live');
+      collabTrackPage();
+      if(collab.host){
+        toast('Room taiyaar hai — code share karo: ' + collab.code);
+      } else {
+        collabSend('state-request', { from: collabCfg.myId, name: collab.name });
+        collab.retryTimer = setTimeout(() => {
+          if(collab && !collab.gotState) collabSend('state-request', { from: collabCfg.myId, name: collab.name });
+        }, 2500);
+        collab.giveUpTimer = setTimeout(() => {
+          if(collab && !collab.gotState) toast('Host abhi online nahi mila — host ke note kholne par state milega');
+        }, 8000);
+      }
+      collabRefreshUI();
+    } else if(status === 'CHANNEL_ERROR' || status === 'TIMED_OUT'){
+      const now = Date.now();
+      if(now - (collab.errToastAt || 0) > 8000){
+        collab.errToastAt = now;
+        toast('Collab connect issue — retry ho raha hai, internet check karo');
+      }
+    }
+  });
+  collabRefreshUI();
+}
+function collabStop(){
+  if(!collab) return;
+  const c = collab;
+  collab = null;
+  [c.retryTimer, c.giveUpTimer, c.connectTimer].forEach(t => { if(t) clearTimeout(t); });
+  Object.values(c.pageTimers || {}).forEach(t => clearTimeout(t));
+  remoteLiveStrokes.clear();
+  collabMoveSentAt.clear();
+  collabChunkBuf.clear();
+  for(const rec of remoteCursorEls.values()){ try{ rec.el.remove(); }catch(e){} }
+  remoteCursorEls.clear();
+  try{ const p = c.channel && c.channel.unsubscribe(); if(p && p.catch) p.catch(() => {}); }catch(e){}
+  try{ if(c.client && c.client.removeAllChannels) c.client.removeAllChannels(); }catch(e){}
+  try{ if(c.client && c.client.disconnect) c.client.disconnect(); }catch(e){}
+  const b = $('#collabBtn'); if(b) b.classList.remove('live');
+  collabRefreshUI();
+}
+
+/* ---- UI ---- */
+function collabRefreshUI(){
+  const m = $('#collabModal');
+  if(!m) return;
+  const status = $('#collabStatus'), setup = $('#collabSetup'), live = $('#collabLive');
+  if(collab){
+    status.textContent = collab.ready
+      ? ('Live ho — room ' + collab.code + ' · ' + (collab.host ? 'tum host ho' : 'host ke saath jude ho'))
+      : ('Room ' + collab.code + ' se connect ho raha hai…');
+    if(setup) setup.hidden = true;
+    if(live) live.hidden = false;
+    const codeEl = $('#collabCodeNow');
+    if(codeEl) codeEl.textContent = collab.code;
+  } else {
+    status.textContent = 'Abhi koi live session nahi hai. Room banao ya kisi ke code se join karo.';
+    if(setup) setup.hidden = false;
+    if(live) live.hidden = true;
+  }
+  collabRefreshMembersUI();
+  collabUpdateBtn();
+}
+function collabRefreshMembersUI(){
+  const ul = $('#collabMembers');
+  if(!ul) return;
+  ul.innerHTML = '';
+  const members = collabMembers();
+  if(!members.length){
+    const li = document.createElement('li');
+    li.className = 'collab-none';
+    li.textContent = 'Koi online nahi (abhi)';
+    ul.appendChild(li);
+    return;
+  }
+  members.forEach(mem => {
+    const li = document.createElement('li');
+    const dot = document.createElement('span');
+    dot.className = 'member-dot';
+    dot.style.background = mem.color;
+    const nm = document.createElement('span');
+    nm.textContent = mem.name + (mem.key === collabCfg.myId ? ' (tum)' : '') + (mem.host ? ' ★ host' : '');
+    const pg = document.createElement('span');
+    pg.className = 'member-page';
+    pg.textContent = 'page ' + (mem.page || 1);
+    li.append(dot, nm, pg);
+    ul.appendChild(li);
+  });
+}
+function collabUpdateBtn(){
+  const b = $('#collabBtn');
+  if(!b) return;
+  const n = collabMembers().length;
+  b.title = collab ? ('Live collaboration — room ' + collab.code + ' · ' + n + ' online') : 'Saath me likho — real-time collaboration';
+}
+(function initCollab(){
+  collabEnsureCursorLayer();
+  setInterval(collabCursorSweep, 1500);
+  const btn = $('#collabBtn');
+  if(btn) btn.addEventListener('click', () => {
+    collabFillCfgUI();
+    collabRefreshUI();
+    const m = $('#collabModal');
+    if(m) m.hidden = false;
+  });
+  const backdrop = document.querySelector('[data-close-collab]');
+  if(backdrop) backdrop.addEventListener('click', () => {
+    const m = $('#collabModal');
+    if(m) m.hidden = true;
+  });
+  const createBtn = $('#collabCreateBtn');
+  if(createBtn) createBtn.addEventListener('click', () => { collabReadCfgFromUI(); collabStart(collabGenCode(), true); });
+  const joinBtn = $('#collabJoinBtn');
+  if(joinBtn) joinBtn.addEventListener('click', () => { collabReadCfgFromUI(); const ci = $('#collabCodeInput'); collabStart(ci ? ci.value : '', false); });
+  const leaveBtn = $('#collabLeaveBtn');
+  if(leaveBtn) leaveBtn.addEventListener('click', () => { collabStop(); toast('Collab session band ho gaya'); });
+  const copyBtn = $('#collabCopyBtn');
+  if(copyBtn) copyBtn.addEventListener('click', async () => {
+    if(!collab) return;
+    try{
+      await navigator.clipboard.writeText('NotePad Pro room code: ' + collab.code);
+      toast('Code copy ho gaya — doston ko bhej do');
+    }catch(e){
+      toast('Code: ' + collab.code);
+    }
+  });
+  const nameEl = $('#collabName');
+  if(nameEl) nameEl.addEventListener('change', () => {
+    collabReadCfgFromUI();
+    if(collabReady() && collabCfg.name){ collab.name = collabCfg.name; collabTrackPage(); }
+  });
+  const titleEl = $('#notebookTitle');
+  if(titleEl){
+    let t = null;
+    titleEl.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(() => collabSyncStructure(), 700);
+    });
+  }
+})();
+
 function renderFolders(){
   const list = $('#folderList'); if(!list) return;
   list.innerHTML = '';
@@ -4354,6 +4929,7 @@ function enterEditor(){
 function openNote(id){
   const note = library.notes.find(n => n.id === id);
   if(!note || note.deleted) return;
+  if(collab && collab.noteId && collab.noteId !== id) collabStop();
   if(editingEl) closeTextEditor(false);
   state = note;
   library.activeId = id;
@@ -4363,6 +4939,7 @@ function openNote(id){
   enterEditor();
 }
 function exitToHome(){
+  collabStop();
   if(editingEl) closeTextEditor(false);
   stopVoiceCommands();
   flushSave();
@@ -5654,7 +6231,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.3.0';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';

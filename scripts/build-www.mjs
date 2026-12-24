@@ -11,6 +11,7 @@ const files = [
   'index.html',
   'styles.css',
   'app.js',
+  'supabase-realtime.js',
   'version.json',
   'sw.js',
   'manifest.webmanifest',

@@ -1778,3 +1778,26 @@ html[data-theme='kinetic'] .bg-orbs i:nth-child(3){translate:var(--kx3,0px) var(
 .cal-dots i{width:5px;height:5px;border-radius:50%;background:var(--blue);display:block}
 .cal-day-notes{margin-top:12px;display:flex;flex-direction:column;gap:6px;max-height:24vh;overflow:auto}
 .cal-note-btn{text-align:left;background:var(--panel-2);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 12px;font:inherit;font-size:14px;cursor:pointer}
+
+/* ---- Real-time collaboration (v2.3.0) ---- */
+#collabBtn{position:relative}
+#collabBtn.live{color:#2ee6a8}
+#collabBtn.live::after{content:'';position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;background:#2ee6a8;box-shadow:0 0 8px #2ee6a8;animation:collabPulse 1.6s infinite}
+@keyframes collabPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(.65);opacity:.55}}
+.collab-card{max-width:470px}
+.collab-actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.collab-help{font-size:12.5px;opacity:.75;line-height:1.5;margin-top:10px}
+.collab-label-sm{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;opacity:.65;margin-top:14px}
+.collab-code{font-size:30px;font-weight:800;letter-spacing:3px;line-height:1.15;margin-top:2px}
+.collab-code-row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px}
+.collab-members{list-style:none;margin:8px 0 6px;padding:0;display:flex;flex-direction:column;gap:7px}
+.collab-members li{display:flex;align-items:center;gap:9px;font-size:14px}
+.collab-members .member-dot{width:11px;height:11px;border-radius:50%;flex:none;box-shadow:0 0 0 2px rgba(255,255,255,.12)}
+.collab-members .member-page{margin-left:auto;font-size:11.5px;opacity:.75;border:1px solid currentColor;border-radius:20px;padding:1px 9px}
+.collab-members .collab-none{opacity:.6;font-size:13px}
+.collab-settings{margin-top:18px;border-top:1px solid rgba(255,255,255,.09);padding-top:12px}
+.collab-settings summary{cursor:pointer;font-size:13px;opacity:.85}
+#remoteCursors{position:absolute;inset:0;pointer-events:none}
+.remote-cursor{position:absolute;left:0;top:0;will-change:transform;transition:opacity .3s;opacity:0}
+.remote-cursor .rc-dot{width:15px;height:15px;border-radius:50%;border:2.5px solid #fff;transform:translate(-50%,-50%);box-shadow:0 1px 6px rgba(0,0,0,.45)}
+.remote-cursor .rc-name{position:absolute;left:11px;top:-7px;font-size:12px;font-weight:700;color:#fff;padding:2px 9px;border-radius:20px;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.4)}

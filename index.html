@@ -430,6 +430,9 @@
       <button id="layersBtn" title="Paper &amp; stylus settings" aria-label="Paper and stylus settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 9 4.9-9 4.9-9-4.9Z"/><path d="m3 11.9 9 4.9 9-4.9"/><path d="m3 16.9 9 4.9 9-4.9"/></svg>
       </button>
+      <button id="collabBtn" title="Saath me likho — real-time collaboration" aria-label="Collaborate">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.9-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17" cy="9" r="2.6"/><path d="M15.8 14.6c2.3.1 4.1 1.5 4.7 4.4"/></svg>
+      </button>
     </div>
 
     <!-- main tool pill -->
@@ -908,6 +911,51 @@
   </div>
 </div>
 
+<div id="collabModal" class="modal" hidden>
+  <div class="modal-backdrop" data-close-collab></div>
+  <div class="modal-card collab-card" role="dialog" aria-modal="true" aria-label="Real-time collaboration">
+    <h2>Saath me likho</h2>
+    <p class="modal-sub" id="collabStatus">Abhi koi live session nahi hai.</p>
+    <label>Tumhara naam
+      <input id="collabName" type="text" maxlength="24" placeholder="e.g. Aarav">
+    </label>
+    <div id="collabSetup">
+      <label>Room code (join karne ke liye)
+        <input id="collabCodeInput" type="text" maxlength="10" placeholder="CODE1234" autocomplete="off" style="text-transform:uppercase">
+      </label>
+      <div class="modal-actions" style="justify-content:flex-start">
+        <button id="collabCreateBtn" class="btn-primary">Naya room banao</button>
+        <button id="collabJoinBtn" class="btn-secondary">Room join karo</button>
+      </div>
+      <p class="modal-sub">Host pehle room banata hai aur code doston ko bhejta hai. Join karne par wahi note khul jata hai — jo likhoge, sabko live dikhega. Note: join karne se pehle koi bhi note khol lo; host ki note tumhari screen par aa jayegi.</p>
+    </div>
+    <div id="collabLive" hidden>
+      <div class="collab-code-row">
+        <div>
+          <div class="collab-label-sm">Room code</div>
+          <div id="collabCodeNow" class="collab-code">—</div>
+        </div>
+        <button id="collabCopyBtn" class="btn-ghost">Code copy karo</button>
+      </div>
+      <div class="collab-label-sm">Online abhi</div>
+      <ul id="collabMembers" class="collab-members"></ul>
+      <div class="modal-actions" style="justify-content:flex-start">
+        <button id="collabLeaveBtn" class="danger-btn">Session band karo</button>
+      </div>
+    </div>
+    <details class="collab-settings">
+      <summary>Supabase settings (advanced)</summary>
+      <label>Project URL
+        <input id="collabUrl" type="url" placeholder="https://xxxx.supabase.co">
+      </label>
+      <label>Publishable (anon) key
+        <input id="collabKey" type="text" placeholder="sb_publishable_...">
+      </label>
+      <p class="modal-sub">Default tumhare apne Supabase project se set hai — kuch chhoone ki zaroorat nahi. Alag project use karna ho toh values yahan daal do.</p>
+    </details>
+  </div>
+</div>
+
 <div id="folderModal" class="modal" hidden>
   <div class="modal-backdrop" data-close-folder></div>
   <div class="modal-card" role="dialog" aria-modal="true" aria-label="New folder">
@@ -1061,6 +1109,7 @@
 
 <div id="toast" role="status"></div>
 <div id="printArea"><img id="printImg" alt=""></div>
+<script src="supabase-realtime.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

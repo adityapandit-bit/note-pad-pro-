@@ -2,8 +2,8 @@
    Bump CACHE_VERSION (and APP_VERSION / version.json) for each release.
    The update popup in app.js handles prompting the user; "Update now"
    clears these caches and reloads, so a waiting worker is unregistered. */
-const CACHE_VERSION = 'notepad-pro-cache-v19';
-const ASSETS = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];
+const CACHE_VERSION = 'notepad-pro-cache-v20';
+const ASSETS = ['./', './index.html', './styles.css', './app.js', './supabase-realtime.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', e => {
   e.waitUntil(
