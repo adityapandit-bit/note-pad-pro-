@@ -1,10 +1,10 @@
 name: Build Android APK
 
 # Builds a debug APK of NotePad Pro on a GitHub-hosted runner (which has
-# Java + the Android SDK) and attaches it + update.json to the v2.5.0
+# Java + the Android SDK) and attaches it + update.json to the v2.5.1
 # GitHub Release. Installed apps poll update.json (via releases/latest)
 # and self-update from the popup:
-#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.5.0
+#   https://github.com/adityapandit-bit/note-pad-pro-/releases/tag/v2.5.1
 
 on:
   push:
@@ -81,19 +81,20 @@ jobs:
           python3 scripts/make-update-json.py NotePad-Pro.apk update.json
           cat update.json
 
-      - name: Attach APK to the v2.5.0 release
+      - name: Attach APK to the v2.5.1 release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.5.0
+          tag_name: v2.5.1
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.5.0 — giant text paste up to 20000 words with automatic page flow, and page animations removed
+          name: NotePad Pro v2.5.1 — auto-repair for old overflowing text, plus a Play Protect install hint in the update popup
           body: |
-            NotePad Pro v2.5.0 (debug-signed APK for sideload installation)
+            NotePad Pro v2.5.1 (debug-signed APK for sideload installation)
 
-            New in this release:
-            - Giant text paste: tap with the Text tool and paste up to 20,000 words. Long lines wrap automatically, and when the page fills up the text flows onto fresh pages that are created for you — you stay right where you are, no jumping around
-            - Sensible cap at 20,000 words (with a toast when hit) so huge pastes can never freeze the app
-            - Page movement removed: page switches and zoom are now instant — no glide, fade or slide animations. The page simply stays put
+            Fixes in this release:
+            - Auto-repair for overflowing text from older versions: if a note's typed text runs off the page, opening the note now wraps it and flows it across pages automatically — every word preserved
+            - The update popup now explains the Google Play Protect "Harmful app blocked" screen: this APK comes from your own GitHub release and is SHA-256 verified, so tapping "Install anyway" is safe
+
+            Note: if Play Protect blocks the install, tap OK, reopen the installer, and choose "Install anyway".
             Updating: just tap "Update now" in the app's update popup — no manual download needed.
 
             Manual install: download NotePad-Pro.apk, open it on Android, and allow installation from your browser/files app if prompted.

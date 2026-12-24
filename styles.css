@@ -1805,3 +1805,4 @@ html[data-theme='kinetic'] .bg-orbs i:nth-child(3){translate:var(--kx3,0px) var(
 .folder-kebab:hover{opacity:1;background:var(--panel-3)}
 #folderMenu{min-width:210px;z-index:95}
 #folderMenu .ncm-item.danger-confirm{background:rgba(255,80,80,.16);color:var(--danger,#ff6b6b)}
+.update-play-note{font-size:12.5px;line-height:1.55;color:var(--muted);background:rgba(255,176,32,.10);border:1px solid rgba(255,176,32,.28);border-radius:10px;padding:9px 12px;margin-top:10px}

@@ -2192,7 +2192,7 @@ function wrapTextLines(text, colX, fontSize, fontFamily){
   inkCtx.restore();
   return out;
 }
-function fitTextToPages(obj, page){
+function fitTextToPages(obj, page, record){
   const info = { added: 0, truncated: false };
   let text = obj.text || '';
   if(countWords(text) > TEXT_WORD_CAP){
@@ -2223,11 +2223,28 @@ function fitTextToPages(obj, page){
     const no = { ...obj, id: uid(), text: chunk.join('\n'), x: colX, y: TOP };
     measureText(no);
     pg.objects.push(no);
-    pushHistory({ kind: 'add', pageId: pg.id, obj: no, index: pg.objects.length - 1 });
+    if(record !== false) pushHistory({ kind: 'add', pageId: pg.id, obj: no, index: pg.objects.length - 1 });
     rest = rest.slice(chunk.length);
     insertAt++;
   }
   return info;
+}
+
+function repairOverflowingText(note){
+  if(collab || !note || !note.pages) return;
+  let touched = false;
+  for(const page of note.pages.slice()){
+    for(const obj of (page.objects || []).slice()){
+      if(obj.type !== 'text') continue;
+      measureText(obj);
+      if(obj.x + (obj.w || 0) > PAGE_W + 8 || obj.y + (obj.h || 0) > PAGE_H + 8){
+        fitTextToPages(obj, page, false);
+        measureText(obj);
+        touched = true;
+      }
+    }
+  }
+  if(touched) toast('Purana lamba text pages me laga diya gaya');
 }
 
 function closeTextEditor(cancel){
@@ -5083,6 +5100,7 @@ function openNote(id){
   if(editingEl) closeTextEditor(false);
   state = note;
   library.activeId = id;
+  repairOverflowingText(note);
   snapshotNoteIfChanged(note);
   persistLibrary();
   refreshNoteStats();
@@ -6402,7 +6420,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.5.1';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';
