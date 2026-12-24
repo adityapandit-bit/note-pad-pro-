@@ -23,6 +23,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
     </button>
     <nav class="side-items">
+      <div class="side-head"><span>Library</span></div>
       <button class="side-item active" id="navHome">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M9 22v-8h6v8"/></svg>
         <span>Home</span>
@@ -44,6 +45,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
         <span>Search writing</span>
       </button>
+      <div class="side-head" style="margin-top:12px"><span>Tools</span></div>
       <button class="side-item" id="navPomodoro">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9.5V13l2.5 2.5M9 2.5h6"/></svg>
         <span>Pomodoro</span>
@@ -58,8 +60,8 @@
       </button>
 
       <div class="side-head">
-        <span>Tags</span>
-        <button id="addFolderBtn" title="New folder / tag" aria-label="New folder">+</button>
+        <span>Folders</span>
+        <button id="addFolderBtn" title="New folder" aria-label="New folder">+</button>
       </div>
       <div id="folderList"></div>
       <div class="side-head" style="margin-top:14px">
@@ -143,22 +145,22 @@
 
     <div class="home-tabsrow">
       <div class="home-tabs" role="tablist">
-        <button class="home-tab active" data-tab="all" role="tab">All</button>
+        <button class="home-tab active" data-tab="all" role="tab">All <span class="tab-count" data-count="all"></span></button>
         <button class="home-tab" data-tab="favorites" role="tab">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.7 5.8 6.3.7-4.7 4.3 1.3 6.2L12 16.9 6.4 20l1.3-6.2L3 9.5l6.3-.7Z"/></svg>
-          Favorites
+          Favorites <span class="tab-count" data-count="favorites"></span>
         </button>
         <button class="home-tab" data-tab="shared" role="tab">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.8-3 2.9-4.5 5.5-4.5s4.7 1.5 5.5 4.5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.6c2 .3 3.4 1.7 4 4.4"/></svg>
-          Shared
+          Shared <span class="tab-count" data-count="shared"></span>
         </button>
         <button class="home-tab" data-tab="arch" role="tab">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v4.5H3z"/><path d="M5 8.5V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8.5"/><path d="M10 13h4"/></svg>
-          Archive
+          Archive <span class="tab-count" data-count="arch"></span>
         </button>
         <button class="home-tab" data-tab="bin" role="tab">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          Bin
+          Bin <span class="tab-count" data-count="bin"></span>
         </button>
       </div>
       <div class="home-sortwrap">
@@ -170,6 +172,7 @@
           <button data-sort="modified">Last modified</button>
           <button data-sort="created">Date created</button>
           <button data-sort="title">Title A–Z</button>
+          <button data-sort="title-desc">Title Z–A</button>
         </div>
         <button id="viewToggleBtn" class="grid-toggle" title="Toggle grid / list view" aria-label="Toggle grid or list view">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
@@ -805,6 +808,7 @@
 </div>
 
 <div id="noteCardMenu" class="note-card-menu" hidden></div>
+<div id="folderMenu" class="note-card-menu" hidden></div>
 
 <div id="renameNoteModal" class="modal" hidden>
   <div class="modal-backdrop" data-close-rename></div>

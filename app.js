@@ -3283,6 +3283,7 @@ document.addEventListener('keyup', e => { if(e.key === ' ') spaceDown = false; }
 /* ================= Library home, creation & screen flow ================= */
 const homeView = $('#homeView'), editorView = $('#editorView');
 let homeTab = 'all', homeSort = 'modified', homeQuery = '', homeFolder = null, homeListMode = false;
+try{ const hs = localStorage.getItem('np_homeSort'); if(['modified','created','title','title-desc'].includes(hs)) homeSort = hs; }catch(e){}
 let homeTag = null, homeBoard = false;
 
 function fmtDate(ts){
@@ -3361,6 +3362,7 @@ function visibleNotes(){
   list = list.slice();
   if(homeSort === 'modified') list.sort((a, b) => b.updatedAt - a.updatedAt);
   else if(homeSort === 'created') list.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  else if(homeSort === 'title-desc') list.sort((a, b) => (b.name || '').localeCompare(a.name || ''));
   else list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
   if(homeTab !== 'bin') list.sort((a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)));
   return list;
@@ -3435,8 +3437,24 @@ function buildNoteCard(note){
     return card;
   }
 
+function renderTabCounts(){
+  const alive = library.notes.filter(n => !n.deleted);
+  const live = alive.filter(n => !n.archived);
+  const counts = {
+    all: live.length,
+    favorites: live.filter(n => n.favorite).length,
+    shared: live.filter(n => n.shared).length,
+    arch: alive.filter(n => n.archived).length,
+    bin: library.notes.filter(n => n.deleted).length
+  };
+  document.querySelectorAll('[data-count]').forEach(el => {
+    const c = counts[el.dataset.count] || 0;
+    el.textContent = c ? String(c) : '';
+  });
+}
 function renderNotes(){
   closeCardMenu();
+  renderTabCounts();
   updateGreeting();
   const grid = $('#notesGrid'), wrap = $('#notesWrap'), empty = $('#emptyState'), msg = $('#notesEmptyMsg');
   grid.classList.toggle('list-mode', homeListMode);
@@ -4856,12 +4874,22 @@ function collabUpdateBtn(){
 function renderFolders(){
   const list = $('#folderList'); if(!list) return;
   list.innerHTML = '';
-  const mk = (label, active, count, onclick, sub) => {
+  const mk = (label, active, count, onclick, sub, folderObj) => {
     const b = document.createElement('button');
     b.className = 'folder-item' + (active ? ' active' : '') + (sub ? ' sub' : '');
     b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>';
     const s = document.createElement('span'); s.textContent = label; b.appendChild(s);
     const c = document.createElement('span'); c.className = 'f-count'; c.textContent = count; b.appendChild(c);
+    if(folderObj){
+      const kb = document.createElement('button');
+      kb.className = 'folder-kebab';
+      kb.type = 'button';
+      kb.textContent = '⋯';
+      kb.title = 'Folder options';
+      kb.setAttribute('aria-label', 'Folder options: ' + label);
+      kb.addEventListener('click', e => { e.stopPropagation(); openFolderMenu(folderObj, kb); });
+      b.appendChild(kb);
+    }
     b.addEventListener('click', onclick);
     list.appendChild(b);
   };
@@ -4875,15 +4903,71 @@ function renderFolders(){
   mk('All notes', !homeFolder, liveCount(() => true), ()=>{ homeFolder = null; setHomeScreen('notes'); renderFolders(); renderNotes(); });
   for(const f of library.folders){
     if(f.parent) continue;
-    mk(f.name, homeFolder === f.id, countFor(f.id), pick(f));
+    mk(f.name, homeFolder === f.id, countFor(f.id), pick(f), false, f);
     for(const sub of library.folders.filter(x => x.parent === f.id))
-      mk(sub.name, homeFolder === sub.id, countFor(sub.id), pick(sub), true);
+      mk(sub.name, homeFolder === sub.id, countFor(sub.id), pick(sub), true, sub);
   }
   for(const f of library.folders){
     if(f.parent && !library.folders.some(x => x.id === f.parent))
-      mk(f.name, homeFolder === f.id, countFor(f.id), pick(f), true);
+      mk(f.name, homeFolder === f.id, countFor(f.id), pick(f), true, f);
   }
 }
+
+let folderMenuFolder = null, folderMenuDeleteArmed = false, folderEditId = null;
+function closeFolderMenu(){
+  const m = $('#folderMenu'); if(m) m.hidden = true;
+  folderMenuDeleteArmed = false;
+}
+function openFolderMenu(folder, anchorEl){
+  const m = $('#folderMenu'); if(!m || !folder) return;
+  folderMenuFolder = folder;
+  folderMenuDeleteArmed = false;
+  m.innerHTML = '';
+  const item = (txt, cls, fn) => {
+    const b = document.createElement('button');
+    b.className = 'ncm-item' + (cls ? ' ' + cls : '');
+    b.type = 'button';
+    b.textContent = txt;
+    b.addEventListener('click', ev => { ev.stopPropagation(); fn(b); });
+    m.appendChild(b);
+    return b;
+  };
+  item('Rename', '', () => { closeFolderMenu(); openFolderModal('folder-edit', folder); });
+  if(!folder.parent) item('New sub-folder', '', () => { closeFolderMenu(); openFolderModal('folder-sub', folder); });
+  item('Delete folder', 'danger', b => {
+    if(!folderMenuDeleteArmed){
+      folderMenuDeleteArmed = true;
+      b.classList.add('danger-confirm');
+      b.textContent = 'Pakka? Phir tap karo — notes bahar aa jayenge';
+      setTimeout(() => { folderMenuDeleteArmed = false; }, 3000);
+      return;
+    }
+    closeFolderMenu();
+    deleteFolder(folder);
+  });
+  m.hidden = false;
+  const r = anchorEl.getBoundingClientRect();
+  const mw = 240;
+  m.style.left = Math.max(8, Math.min(r.left, window.innerWidth - mw - 8)) + 'px';
+  m.style.top = (r.bottom + 6) + 'px';
+  if(r.bottom + 180 > window.innerHeight) m.style.top = Math.max(8, r.top - 180) + 'px';
+}
+function deleteFolder(folder){
+  let moved = 0;
+  library.notes.forEach(n => { if(n.folder === folder.id){ n.folder = null; moved++; } });
+  library.folders.forEach(f => { if(f.parent === folder.id) f.parent = null; });
+  library.folders = library.folders.filter(f => f.id !== folder.id);
+  if(homeFolder === folder.id) homeFolder = null;
+  if(folderEditId === folder.id) folderEditId = null;
+  persistLibrary();
+  renderFolders(); renderNotes();
+  toast('Folder delete ho gaya — ' + moved + ' note' + (moved === 1 ? '' : 's') + ' bahar aa gayi, sub-folders top-level ho gaye');
+}
+document.addEventListener('click', e => {
+  const m = $('#folderMenu');
+  if(m && !m.hidden && !m.contains(e.target)) closeFolderMenu();
+});
+window.addEventListener('resize', closeFolderMenu);
 
 /* ---------- Screen flow ---------- */
 function syncFavShareButtons(){
@@ -4980,9 +5064,12 @@ document.querySelectorAll('.home-tab').forEach(b => b.addEventListener('click', 
 }));
 const sortMenu = $('#sortMenu');
 $('#sortBtn').addEventListener('click', e => { e.stopPropagation(); sortMenu.hidden = !sortMenu.hidden; });
+const SORT_LABELS = { modified: 'Last modified', created: 'Date created', title: 'Title A–Z', 'title-desc': 'Title Z–A' };
+$('#sortLabel').textContent = SORT_LABELS[homeSort] || 'Last modified';
 sortMenu.querySelectorAll('button').forEach(b => b.addEventListener('click', ()=>{
   homeSort = b.dataset.sort;
-  $('#sortLabel').textContent = b.textContent;
+  $('#sortLabel').textContent = SORT_LABELS[homeSort] || b.textContent;
+  try{ localStorage.setItem('np_homeSort', homeSort); }catch(e){}
   sortMenu.hidden = true;
   renderNotes();
 }));
@@ -5534,14 +5621,16 @@ $('#websiteUrlInput').addEventListener('keydown', e =>{ if(e.key === 'Enter') su
 /* ---------- Folder modal ---------- */
 let folderContext = 'folder-only';
 const folderModal = $('#folderModal');
-function openFolderModal(ctx){
+function openFolderModal(ctx, folder){
   folderContext = ctx;
+  folderEditId = (ctx === 'folder-edit' && folder) ? folder.id : null;
   const isSyllabus = ctx === 'syllabus-create';
+  const isEdit = ctx === 'folder-edit';
   const titleEl = $('#folderModalTitle'), submitEl = $('#folderSubmit'), inputEl = $('#folderNameInput');
-  if(titleEl) titleEl.textContent = isSyllabus ? 'New syllabus' : 'New folder';
-  if(submitEl) submitEl.textContent = isSyllabus ? 'Create syllabus' : 'Create folder';
+  if(titleEl) titleEl.textContent = isSyllabus ? 'New syllabus' : isEdit ? 'Folder ka naam badlo' : 'New folder';
+  if(submitEl) submitEl.textContent = isSyllabus ? 'Create syllabus' : isEdit ? 'Save' : 'Create folder';
   inputEl.placeholder = isSyllabus ? 'e.g. Physics, Maths, History' : 'e.g. Work, Study, Ideas';
-  inputEl.value = '';
+  inputEl.value = (isEdit && folder) ? folder.name : '';
   const parentRow = document.getElementById('folderParentRow');
   const parentSel = document.getElementById('folderParent');
   if(parentRow && parentSel){
@@ -5552,10 +5641,13 @@ function openFolderModal(ctx){
     parentSel.appendChild(none);
     for(const f of library.folders){
       if(f.parent) continue;
+      if(folderEditId && f.id === folderEditId) continue;
       const op = document.createElement('option');
       op.value = f.id; op.textContent = f.name;
       parentSel.appendChild(op);
     }
+    if(ctx === 'folder-sub' && folder) parentSel.value = folder.id;
+    if(isEdit && folder) parentSel.value = folder.parent || '';
   }
   folderModal.hidden = false;
   setTimeout(()=> inputEl.focus(), 60);
@@ -5574,6 +5666,19 @@ function submitFolder(){
     setHomeScreen('syllabus');
     renderSyllabuses();
     toast(`Syllabus “${name}” ban gaya — ab chapters add karo`);
+    return;
+  }
+  if(folderEditId){
+    const ex = library.folders.find(f => f.id === folderEditId);
+    folderEditId = null;
+    if(!ex){ closeFolderModal(); return; }
+    ex.name = name;
+    const pv = (document.getElementById('folderParent') && document.getElementById('folderParent').value) || null;
+    ex.parent = (pv && pv !== ex.id) ? pv : null;
+    persistLibrary();
+    closeFolderModal();
+    renderFolders(); renderNotes();
+    toast('Folder update ho gaya');
     return;
   }
   const folder = { id: uid(), name, parent: (document.getElementById('folderParent') && document.getElementById('folderParent').value) || null };
@@ -6231,7 +6336,7 @@ document.addEventListener('click', e => {
    To release: bump `latest` + notes in version.json, APP_VERSION here,
    and CACHE_VERSION in sw.js — all to the same number. CI then builds
    the APK and attaches update.json + NotePad-Pro.apk to the release. */
-const APP_VERSION = '2.3.0';
+const APP_VERSION = '2.4.0';
 const UPDATE_CHECK_MS = 5 * 60 * 1000;
 const KEY_APPLIED = 'np_appliedVersion', KEY_SEEN = 'np_lastSeenVersion', KEY_DISMISSED = 'np_dismissedUpdate';
 const KEY_PENDING = 'np_pendingAndroidUpdate';

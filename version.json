@@ -1,5 +1,5 @@
 {
-  "latest": "2.3.0",
+  "latest": "2.4.0",
   "force": false,
   "releases": {
     "2.0.0": {
@@ -155,6 +155,14 @@
         "Live pen preview: dost ki kalam tumhari screen par waise hi chalti dikhegi jaise woh likh raha hai, saath me uska naam wala rang-biranga cursor",
         "Presence: sheet me dikhega kaun online hai, kis page par hai aur host kaun hai — sab tumhare apne Supabase project (Mumbai region) par chalta hai, bina alag server ke",
         "Page jodo/hatao aur note ka naam badlo — sab sync hota hai. Session band karte hi app pehle jaisa poori tarah offline"
+      ]
+    },
+    "2.4.0": {
+      "notes": [
+        "Folders ab poori tarah manage karo: har folder par ⋯ menu — Rename, andar New sub-folder banao, ya Delete karo. Delete par notes delete nahi hote, bas folder se bahar aa jate hain, aur sub-folders top-level ho jate hain",
+        "Tabs par counts: All, Favorites, Shared, Archive, Bin — ek nazar me poora hisaab",
+        "Sorting ab yaad rehti hai: Last modified, Date created, Title A–Z ya Title Z–A — jo set karo wahi agli baar bhi milega",
+        "Sidebar saaf kiya: Library aur Tools sections alag-alag, aur Folders wali heading jo galat 'Tags' likhi thi — fix kar di"
       ]
     }
   }

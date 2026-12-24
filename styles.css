@@ -1801,3 +1801,12 @@ html[data-theme='kinetic'] .bg-orbs i:nth-child(3){translate:var(--kx3,0px) var(
 .remote-cursor{position:absolute;left:0;top:0;will-change:transform;transition:opacity .3s;opacity:0}
 .remote-cursor .rc-dot{width:15px;height:15px;border-radius:50%;border:2.5px solid #fff;transform:translate(-50%,-50%);box-shadow:0 1px 6px rgba(0,0,0,.45)}
 .remote-cursor .rc-name{position:absolute;left:11px;top:-7px;font-size:12px;font-weight:700;color:#fff;padding:2px 9px;border-radius:20px;white-space:nowrap;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+
+/* ---- Organisation: tab counts, folder menu (v2.4.0) ---- */
+.tab-count{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 6px;margin-left:6px;border-radius:20px;background:rgba(255,255,255,.10);font-size:11px;font-weight:700;color:var(--muted);vertical-align:2px}
+.tab-count:empty{display:none}
+.home-tab.active .tab-count{background:var(--blue,#5b9dff);color:#fff}
+.folder-kebab{flex:0 0 auto;width:26px;height:26px;border-radius:8px;border:0;background:transparent;color:var(--muted);font-size:17px;line-height:1;cursor:pointer;opacity:.5;padding:0}
+.folder-kebab:hover{opacity:1;background:var(--panel-3)}
+#folderMenu{min-width:210px;z-index:95}
+#folderMenu .ncm-item.danger-confirm{background:rgba(255,80,80,.16);color:var(--danger,#ff6b6b)}

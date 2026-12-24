@@ -1,6 +1,6 @@
 {
   "name": "notepad-pro",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "NotePad Pro \u2014 handwriting, typed & finger-first notes (web + Android via Capacitor)",
   "main": "app.js",
   "scripts": {
