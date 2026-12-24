@@ -86,7 +86,7 @@ jobs:
         with:
           tag_name: v2.1.17
           target_commitish: ${{ github.sha }}
-          name: NotePad Pro v2.1.17 — smoothness overhaul: paper/thumb caches, no full redraws while writing
+          name: NotePad Pro v2.1.17 — smoothness overhaul, paper/thumb caches, no full redraws while writing
           body: |
             NotePad Pro v2.1.17 (debug-signed APK for sideload installation)
 
@@ -96,11 +96,6 @@ jobs:
             - Paper textures (Cork, Parchment, Starry Night...) are generated once and cached; note & page thumbnails are cached too — Home and the page strip reopen instantly without regenerating every texture
             - Smaller, cheaper background orbs on phones; stylus HUD updates batched per frame
 
-            - Class 10 Pre-Board 2026 syllabus pre-loaded and organised subject-wise in exam-date order (Maths 24 Dec → AI/PAT 5 Jan)
-            - English, Hindi, Sanskrit, Science, Social Science, AI and PAT chapters & topics ready to tick off
-            - Maths includes the full standard CBSE Class 10 chapter list
-            - Each subject card shows its exam date with a live countdown
-            - Seeded once only — deleting a subject won't bring it back
 
             Updating: just tap "Update now" in the app's update popup — no manual download needed.
 
